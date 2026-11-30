@@ -95,6 +95,7 @@ def main(parfile):
         sommerfeld_tail=params.get("sommerfeld_tail", True),
         enforce_det=params.get("enforce_det", True),
         log_ko=params.get("log_ko", False),
+        ko_gate=params.get("ko_gate", []),
     )
     eqs.initialize(g, params)
     require_finite_state(eqs.u, 0, eqs.u_names)

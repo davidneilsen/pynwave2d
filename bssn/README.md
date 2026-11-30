@@ -201,6 +201,7 @@ parameter-file keys.  A lapse gauge that needs an extra evolved field sets
 |-----|---------|-------------|
 | `enforce_det` | `true` | Keep det(gtilde) = `grr (gtt/r^2)^2` = 1: re-split the initial data onto it and rescale `grr`, `gtt` by det^(-1/3) after every RK stage (see below). `false` gives the unprojected evolution |
 | `log_ko` | `false` | Apply RHS filters (KO) to `ln grr` and `ln(gtt/r^2)` instead of `grr`, `gtt`, so KO no longer drives det(gtilde) off 1 (see below). Not standard BSSN; opt-in |
+| `ko_gate` | `[]` | Fields whose KO6 RHS filter is gated by sign alternation of third differences, e.g. `["chi", "alpha"]`: no dissipation on monotone or kinked puncture profiles (see below). Not standard BSSN; opt-in |
 
 ### Output
 
@@ -349,6 +350,33 @@ over interior points without the BH mask; the t = 0 row is NaN.
 them only at equal `cfl` and spacing; use `det_rate` across resolutions.
 The diagnostics do not change the evolution (bitwise; tested).  They run in
 numba kernels; at Nx = 801 they add 2-6% to the 1D step time.
+
+### Alternation-gated KO (`ko_gate`, opt-in)
+
+KO6 is `-(sigma/64h) d3^T d3 u` with `d3` the third difference.  For the
+fields listed in `ko_gate` the term becomes `-(sigma/64h) d3^T W d3 u`,
+with `w_m = s_{m-1} s_m` and `s_k = max(-t_k t_{k+1}, 0) / ((t_k^2 +
+t_{k+1}^2)/2 + delta^2)` in [0, 1], where `t = d3 u`.  So w = 1 on the
+odd-even mode, and w = 0 wherever `d3 u` does not change sign twice in a
+row.  Puncture power laws |r - r0|^p (p = 1 to 6, any sub-cell offset,
+asymmetric amplitudes) change sign at most once, so KO6's first-cell kick
+on them (which drives chi and alpha negative) is removed exactly.  The
+frozen operator is negative semidefinite and bounded by KO6.  Its dead
+zone: noise smaller than about |h^3 u'''|/8, the background's own third
+difference, is not damped.
+
+Evidence (half domain, E642, KO6 sigma .5, det rescale, `ko_gate =
+["chi", "alpha"]` vs standard KO; R = 80, h = .05/.025/.0125, 60 M): all
+runs complete.  Standard KO first drives chi negative within .01-.04 M at
+every h (min -2.9e-4/-1.3e-4/-4.7e-5); with the gate chi stays positive at
+every RK stage at h = .05 and .025, and at h = .0125 first dips at 22.5 M
+to -3.8e-7.  Min alpha improves from -3.2e-4/-5.4e-3/-7.5e-3 to
+-2.9e-6/-4.9e-4/-2.2e-4; most of the remainder comes from the lapse
+advection term (R = 20, h = .025: -4.2e-5 with lapse advection off).
+H in [.5, 2) converges at the same rate: it is 35x lower than standard
+KO at 10 M (h = .0125) and 1.4-2x higher at 20-60 M.  H in [2, 6) and the
+horizon mass agree.  Gating every field is not recommended: it lowers
+early H but raises H 100x at 20 M on the finest grid.
 
 ### Log KO on the conformal metric (`log_ko`, opt-in)
 

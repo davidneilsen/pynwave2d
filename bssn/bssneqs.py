@@ -74,6 +74,7 @@ class BSSN(Equations):
         sommerfeld_tail=True,
         enforce_det=True,
         log_ko=False,
+        ko_gate=(),
     ):
         """
         Initialize the BSSN equations.
@@ -109,6 +110,16 @@ class BSSN(Equations):
             det(gtilde) = 1, and damping when it is not.  Standard KO on
             the components instead creates det error near the puncture.
             Not standard BSSN, so default off.  Other fields are unchanged.
+        ko_gate : sequence of str
+            Names of fields (from u_names, e.g. ("chi", "alpha")) whose KO6
+            RHS filter is gated by the sign alternation of third
+            differences: KO6 = -(sigma/64h) d3^T d3 becomes
+            -(sigma/64h) d3^T W d3 with w in [0, 1] near 1 only where d3 u
+            changes sign twice in a row (grid noise) and 0 on monotone or
+            kinked data (puncture power laws |r - r0|^p, any offset).  The
+            gated operator is negative semidefinite and bounded by KO6.  Not
+            standard BSSN, so default empty (bitwise unchanged).  Requires
+            KO6 RHS filters; not allowed on grr/gtt together with log_ko.
         lapse_gauge : gauges.LapseGauge
             Lapse gauge from gauges.LAPSE_GAUGES; default 1+log with k = 2.
             A gauge with n_aux = 1 (the telegrapher) adds a 10th evolved field.
@@ -174,6 +185,14 @@ class BSSN(Equations):
         self.GAMCON = 2
         self.u_names = ["chi", "grr", "gtt", "Arr", "K", "Gt", "alpha", "beta", "gB"]
         self.u_names += self.lapse_gauge.aux_names
+        if isinstance(ko_gate, str) or not all(isinstance(n, str) for n in ko_gate):
+            raise ValueError("ko_gate must be a sequence of field names")
+        unknown = [n for n in ko_gate if n not in self.u_names]
+        if unknown:
+            raise ValueError(f"ko_gate: unknown fields {unknown}; choose from {self.u_names}")
+        if self.log_ko and {"grr", "gtt"} & set(ko_gate):
+            raise ValueError("ko_gate cannot include grr/gtt when log_ko is on")
+        self.ko_gate = frozenset(self.u_names.index(n) for n in ko_gate)
         self.c_names = ["ham", "mom", "gamcom"]
         self.outer_bc = outer_bc
         # gtt's falloff/asymptote entries are unused: rhs() applies
@@ -1060,6 +1079,11 @@ class BSSN(Equations):
             out = ui * fx.filter(np.log(ui))
         elif self.log_ko and i == self.U_GTT:
             out = ui * fx.filter(np.log(ui / self._r2))
+        elif i in self.ko_gate:
+            if fx.filter_type != FilterType.KREISS_OLIGER_O6:
+                raise ValueError("ko_gate requires KO6 RHS filters")
+            out = fx.filter(ui)  # keeps KO6's boundary rows, if any
+            _alternation_ko6(out, ui, fx.get_sigma() / (64.0 * fx.dx))
         else:
             out = fx.filter(ui)
         if i == self.U_GRR or i == self.U_GTT:
@@ -1508,6 +1532,37 @@ def extrapolate_deriv(u, order=4):
         ) / 10756
     else:
         raise ValueError("Invalid order. Must be 4, 5 or 6.")
+
+
+@njit(cache=True)
+def _alternation_ko6(out, u, c, drel=1.0e-10):
+    """Overwrite out[3:-3] with the alternation-gated KO6 term.
+
+    t_m = u[m+2] - 3u[m+1] + 3u[m] - u[m-1] (third difference at m+1/2);
+    s_k = max(-t_k t_{k+1}, 0) / ((t_k^2 + t_{k+1}^2)/2 + delta^2) in [0, 1],
+    delta = drel * max|u| over the stencil (ignores round-off sign flips);
+    w_m = s_{m-1} s_m;  out_i = c (-q_{i-2} + 3q_{i-1} - 3q_i + q_{i+1}),
+    q = w t.  With w = 1 this is exactly KO6 = c (Delta+ Delta-)^3 u.
+    """
+    n = u.size
+    t = np.zeros(n)
+    for m in range(1, n - 2):
+        t[m] = u[m + 2] - 3.0 * u[m + 1] + 3.0 * u[m] - u[m - 1]
+    s = np.zeros(n)
+    for k in range(1, n - 3):
+        sc = 0.0
+        for j in range(max(k - 3, 0), min(k + 5, n)):
+            sc = max(sc, abs(u[j]))
+        a = t[k]
+        b = t[k + 1]
+        p = -a * b
+        if p > 0.0:
+            s[k] = p / (0.5 * (a * a + b * b) + (drel * sc) ** 2)
+    q = np.zeros(n)
+    for m in range(2, n - 2):
+        q[m] = s[m - 1] * s[m] * t[m]
+    for i in range(3, n - 3):
+        out[i] = c * (-q[i - 2] + 3.0 * q[i - 1] - 3.0 * q[i] + q[i + 1])
 
 
 @njit(cache=True)
