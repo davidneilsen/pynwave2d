@@ -371,8 +371,11 @@ runs complete.  Standard KO first drives chi negative within .01-.04 M at
 every h (min -2.9e-4/-1.3e-4/-4.7e-5); with the gate chi stays positive at
 every RK stage at h = .05 and .025, and at h = .0125 first dips at 22.5 M
 to -3.8e-7.  Min alpha improves from -3.2e-4/-5.4e-3/-7.5e-3 to
--2.9e-6/-4.9e-4/-2.2e-4; most of the remainder comes from the lapse
-advection term (R = 20, h = .025: -4.2e-5 with lapse advection off).
+-2.9e-6/-4.9e-4/-2.2e-4.  The remainder comes from two terms at the
+alpha minimum (per-stage attribution, R = 20): at h = .05 the upwind
+lapse advection alone; at h = .025 also the gated KO, which stays on
+next to an under-resolved one-cell alpha bump (its third differences
+alternate like noise) and pushes about twice as hard as advection.
 H in [.5, 2) converges at the same rate: it is 35x lower than standard
 KO at 10 M (h = .0125) and 1.4-2x higher at 20-60 M.  H in [2, 6) and the
 horizon mass agree.  Gating every field is not recommended: it lowers
