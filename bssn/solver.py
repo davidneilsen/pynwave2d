@@ -96,6 +96,7 @@ def main(parfile):
         enforce_det=params.get("enforce_det", True),
         log_ko=params.get("log_ko", False),
         ko_gate=params.get("ko_gate", []),
+        lapse_positivity=params.get("lapse_positivity", False),
     )
     eqs.initialize(g, params)
     require_finite_state(eqs.u, 0, eqs.u_names)
@@ -109,6 +110,7 @@ def main(parfile):
     Nt = params["Nt"] * (1 << level)
     time = 0.0
     dt = params["cfl"] * dr
+    eqs.positivity_tau = dt  # stage bound for lapse_positivity
     rk4 = RK4(eqs, g)
 
     eqs.cal_constraints(eqs.u, g)
