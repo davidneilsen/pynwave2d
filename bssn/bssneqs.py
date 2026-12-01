@@ -74,6 +74,8 @@ class BSSN(Equations):
         sommerfeld_tail=True,
         enforce_det=True,
         log_ko=False,
+        ko_gate=(),
+        lapse_positivity=False,
     ):
         """
         Initialize the BSSN equations.
@@ -109,6 +111,32 @@ class BSSN(Equations):
             det(gtilde) = 1, and damping when it is not.  Standard KO on
             the components instead creates det error near the puncture.
             Not standard BSSN, so default off.  Other fields are unchanged.
+        ko_gate : sequence of str
+            Names of fields (from u_names, e.g. ("chi", "alpha")) whose KO6
+            RHS filter is gated by the sign alternation of third
+            differences: KO6 = -(sigma/64h) d3^T d3 becomes
+            -(sigma/64h) d3^T W d3 with w in [0, 1] near 1 only where d3 u
+            changes sign twice in a row (grid noise) and 0 on monotone or
+            kinked data (puncture power laws |r - r0|^p, any offset).  The
+            gated operator is negative semidefinite and bounded by KO6.  Not
+            standard BSSN, so default empty (bitwise unchanged).  Requires
+            KO6 RHS filters; not allowed on grr/gtt together with log_ko.
+        lapse_positivity : bool
+            Limit the lapse RHS so that no stage step of size positivity_tau
+            (the solver sets it to dt) can carry a cell of alpha below zero
+            through advection or RHS filtering.  The alpha rate is split as
+            S + A_L + X: S is the gauge source (-alpha^2 f K, zero at
+            alpha = 0 for 1+log and harmonic slicing), A_L is first-order
+            upwind advection (a convex combination for beta tau/h <= 1), and
+            X = (A_H - A_L) + KO is the anti-diffusive remainder (A_H is the
+            advection stencil actually used).  X is scaled by the largest
+            theta in [0, 1] with alpha + tau (S + A_L + theta X) >= 0; the
+            state itself is never clipped.  theta = 1 (bitwise-equal rate up
+            to round-off) wherever no crossing would occur.  It does not stop
+            a gauge source that drives alpha negative (shock-avoiding
+            slicing); there it only drops X in the cells that are already
+            crossing.  Not standard BSSN, so default off.  Not available
+            with second-order (n_aux) lapse gauges.
         lapse_gauge : gauges.LapseGauge
             Lapse gauge from gauges.LAPSE_GAUGES; default 1+log with k = 2.
             A gauge with n_aux = 1 (the telegrapher) adds a 10th evolved field.
@@ -124,6 +152,14 @@ class BSSN(Equations):
             raise ValueError("log_ko must be a boolean")
         self.log_ko = bool(log_ko)
         self._r2 = g.xi[0] ** 2
+        # det(gtilde) diagnostics: per-stage drift rates, set by rhs() and
+        # filter_rhs(), consumed by the next apply_bcs(); accumulated over
+        # an output interval and returned (then reset) by pop_det_stats().
+        nx = g.xi[0].size
+        self._det_rate_rhs = np.zeros(nx)
+        self._det_rate_ko = np.zeros(nx)
+        self._det_rate_fresh = False
+        self._det_stats = {}
         self._tail_geometry = (
             tail_bc.geometry(g.xi[0], g.nghost, extended_domain)
             if sommerfeld_tail and outer_bc == BSSNOuterBCType.SOMMERFELD else None
@@ -166,6 +202,24 @@ class BSSN(Equations):
         self.GAMCON = 2
         self.u_names = ["chi", "grr", "gtt", "Arr", "K", "Gt", "alpha", "beta", "gB"]
         self.u_names += self.lapse_gauge.aux_names
+        if isinstance(ko_gate, str) or not all(isinstance(n, str) for n in ko_gate):
+            raise ValueError("ko_gate must be a sequence of field names")
+        unknown = [n for n in ko_gate if n not in self.u_names]
+        if unknown:
+            raise ValueError(f"ko_gate: unknown fields {unknown}; choose from {self.u_names}")
+        if self.log_ko and {"grr", "gtt"} & set(ko_gate):
+            raise ValueError("ko_gate cannot include grr/gtt when log_ko is on")
+        self.ko_gate = frozenset(self.u_names.index(n) for n in ko_gate)
+        if not isinstance(lapse_positivity, (bool, np.bool_)):
+            raise ValueError("lapse_positivity must be a boolean")
+        if lapse_positivity and self.lapse_gauge.n_aux:
+            raise ValueError("lapse_positivity needs a first-order (Bona-Masso) lapse gauge")
+        self.lapse_positivity = bool(lapse_positivity)
+        self.positivity_tau = None  # stage step bound; the solver sets dt
+        self._lp_base = np.zeros(nx)  # S + A_L
+        self._lp_xadv = np.zeros(nx)  # A_H - A_L
+        self._lp_filtered = False
+        self._ng = g.nghost
         self.c_names = ["ham", "mom", "gamcom"]
         self.outer_bc = outer_bc
         # gtt's falloff/asymptote entries are unused: rhs() applies
@@ -713,6 +767,30 @@ class BSSN(Equations):
             raise ValueError("BSSN outer boundary condition not initialized")
 
 
+        if self.lapse_positivity:
+            if self.positivity_tau is None:
+                raise ValueError("lapse_positivity: set positivity_tau (dt) first")
+            _lapse_split(self._lp_base, self._lp_xadv, alpha_rhs, alpha,
+                         beta_r, ad_alpha, float(lambda_lapse), g.dx[0])
+            # RK4 calls filter_rhs() for each RHS filter; the limit is
+            # applied there so that it sees the KO term.  Without RHS
+            # filters, apply it here.
+            self._lp_filtered = any(
+                fx.get_apply_filter() == FilterApply.RHS for fx in g.Filter
+            )
+            if not self._lp_filtered:
+                alpha_rhs += _lapse_limit(alpha, self._lp_base, self._lp_xadv,
+                                          np.zeros_like(alpha),
+                                          self.positivity_tau, g.nghost)
+
+        # d ln det(gtilde)/dt implied by this RHS.  For the Lagrangian
+        # system (v = 1) it vanishes identically in the continuum; what is
+        # left is discretization error (upwind vs centred advection).
+        # Filters add their part in filter_rhs().
+        _det_rate_into(self._det_rate_rhs, self._det_rate_ko,
+                       g_rr, g_tt, g_rr_rhs, g_tt_rhs)
+        self._det_rate_fresh = True
+
         DEBUG3 = False
         if DEBUG3:
             print("v = ", v)
@@ -1041,10 +1119,26 @@ class BSSN(Equations):
     def filter_rhs(self, i, ui, fx):
         """RHS-filter term; with log_ko, filter ln g_rr and ln(g_tt / r^2)."""
         if self.log_ko and i == self.U_GRR:
-            return ui * fx.filter(np.log(ui))
-        if self.log_ko and i == self.U_GTT:
-            return ui * fx.filter(np.log(ui / self._r2))
-        return fx.filter(ui)
+            out = ui * fx.filter(np.log(ui))
+        elif self.log_ko and i == self.U_GTT:
+            out = ui * fx.filter(np.log(ui / self._r2))
+        elif i in self.ko_gate:
+            if fx.filter_type != FilterType.KREISS_OLIGER_O6:
+                raise ValueError("ko_gate requires KO6 RHS filters")
+            out = fx.filter(ui)  # keeps KO6's boundary rows, if any
+            _alternation_ko6(out, ui, fx.get_sigma() / (64.0 * fx.dx))
+        else:
+            out = fx.filter(ui)
+        if self.lapse_positivity and i == self.U_ALPHA and self._lp_filtered:
+            # rate becomes S + A_L + theta (A_H - A_L + KO); RK adds this
+            # term to S + A_H.  (One RHS filter assumed: with several, each
+            # is limited separately against the same base.)
+            out = _lapse_limit(ui, self._lp_base, self._lp_xadv, out,
+                               self.positivity_tau, self._ng)
+        if i == self.U_GRR or i == self.U_GTT:
+            _det_add_ko(self._det_rate_ko, out, ui,
+                        1.0 if i == self.U_GRR else 2.0)
+        return out
 
     def apply_bcs(self, u, g: Grid):
         """
@@ -1088,6 +1182,7 @@ class BSSN(Equations):
         if self.lapse_gauge.n_aux and not self.extended_domain:
             set_inner_regularity(u[self.U_LAPSE_AUX], ng, 1)  # A is even, like alpha
 
+        self._record_det_stats(u, g)
         if self.enforce_det:
             enforce_unit_det(u[self.U_GRR], u[self.U_GTT], g.xi[0])
             if not self.extended_domain:
@@ -1095,6 +1190,49 @@ class BSSN(Equations):
                 # the rescale alone breaks parity at 1e-15; refill them.
                 set_inner_regularity(u[self.U_GRR], ng, 1)
                 set_inner_regularity(u[self.U_GTT], ng, 1)
+
+    DET_STAT_KEYS = ("det_rate", "det_rate_r", "det_rate_ko", "det_corr",
+                     "det_min", "det_dev", "det_l2")
+
+    def _record_det_stats(self, u, g: Grid):
+        """Accumulate det(gtilde) diagnostics for one stage (output only).
+
+        Called from apply_bcs before the det rescale, so D is the det the
+        rescale is about to remove.  Interior points only.  Per stage:
+          det_rate    max |d ln D/dt| of the full RHS (incl. filters), and
+          det_rate_r  the |r| where it peaks;
+          det_rate_ko max |d ln D/dt| of the filter term alone;
+          det_corr    max |ln D| (size of the rescale's correction);
+          det_min     min D (as in Dendro-GR's MIN_DET_GT);
+          det_dev     max |D - 1|;
+          det_l2      sqrt(dr sum (ln D)^2).
+        The interval value is the max (det_min: min) over stages.
+        """
+        ng = g.nghost
+        (corr, l2sq, dev, dmin, rate, jr, rko) = _det_stage_stats(
+            u[self.U_GRR], u[self.U_GTT], self._r2, self._det_rate_rhs,
+            self._det_rate_ko, ng)
+        st = self._det_stats
+        bad = not dmin > 0.0
+        corr = np.inf if bad else corr
+        l2 = np.inf if bad else float(np.sqrt(g.dx[0] * l2sq))
+        st["det_corr"] = max(st.get("det_corr", -np.inf), corr)
+        st["det_l2"] = max(st.get("det_l2", -np.inf), l2)
+        st["det_dev"] = max(st.get("det_dev", -np.inf), dev)
+        st["det_min"] = min(st.get("det_min", np.inf), dmin)
+        if self._det_rate_fresh:
+            if rate > st.get("det_rate", -np.inf):
+                st["det_rate"] = rate
+                st["det_rate_r"] = float(abs(g.xi[0][jr]))
+            st["det_rate_ko"] = max(st.get("det_rate_ko", -np.inf), rko)
+            self._det_rate_fresh = False
+
+    def pop_det_stats(self):
+        """Return the det diagnostics accumulated since the last call
+        (NaN for any not sampled) and reset the accumulators."""
+        out = {k: self._det_stats.get(k, np.nan) for k in self.DET_STAT_KEYS}
+        self._det_stats = {}
+        return out
 
     def cal_constraints(self, u, g: Grid):
         """
@@ -1443,6 +1581,117 @@ def extrapolate_deriv(u, order=4):
         ) / 10756
     else:
         raise ValueError("Invalid order. Must be 4, 5 or 6.")
+
+
+@njit(cache=True)
+def _lapse_split(base, xadv, rate, a, beta, ad, lam, h):
+    # rate = S + lam beta ad (A_H);  base = S + A_L,  xadv = A_H - A_L, with
+    # A_L the first-order upwind lam beta Da (same side as the advection
+    # stencil: beta >= 0 looks toward +r).
+    n = a.size
+    for i in range(n):
+        lo = 0.0
+        if 0 < i < n - 1:
+            if beta[i] >= 0.0:
+                lo = (a[i + 1] - a[i]) / h
+            else:
+                lo = (a[i] - a[i - 1]) / h
+        ah = lam * beta[i] * ad[i]
+        al = lam * beta[i] * lo
+        base[i] = rate[i] - ah + al
+        xadv[i] = ah - al
+
+
+@njit(cache=True)
+def _lapse_limit(a, base, xadv, ko, tau, ng):
+    # Returns theta X - xadv with X = xadv + ko: added to S + A_H this gives
+    # S + A_L + theta X.  theta is the largest value in [0, 1] keeping
+    # a + tau (S + A_L + theta X) >= 0; 1 where X >= 0 or no crossing.
+    n = a.size
+    out = np.empty(n)
+    for i in range(n):
+        x = xadv[i] + ko[i]
+        th = 1.0
+        if ng <= i < n - ng and x < 0.0:
+            low = a[i] + tau * base[i]
+            if low + tau * x < 0.0:
+                th = min(1.0, max(0.0, low / (-tau * x)))
+        out[i] = th * x - xadv[i]
+    return out
+
+
+@njit(cache=True)
+def _alternation_ko6(out, u, c, drel=1.0e-10):
+    """Overwrite out[3:-3] with the alternation-gated KO6 term.
+
+    t_m = u[m+2] - 3u[m+1] + 3u[m] - u[m-1] (third difference at m+1/2);
+    s_k = max(-t_k t_{k+1}, 0) / ((t_k^2 + t_{k+1}^2)/2 + delta^2) in [0, 1],
+    delta = drel * max|u| over the stencil (ignores round-off sign flips);
+    w_m = s_{m-1} s_m;  out_i = c (-q_{i-2} + 3q_{i-1} - 3q_i + q_{i+1}),
+    q = w t.  With w = 1 this is exactly KO6 = c (Delta+ Delta-)^3 u.
+    """
+    n = u.size
+    t = np.zeros(n)
+    for m in range(1, n - 2):
+        t[m] = u[m + 2] - 3.0 * u[m + 1] + 3.0 * u[m] - u[m - 1]
+    s = np.zeros(n)
+    for k in range(1, n - 3):
+        sc = 0.0
+        for j in range(max(k - 3, 0), min(k + 5, n)):
+            sc = max(sc, abs(u[j]))
+        a = t[k]
+        b = t[k + 1]
+        p = -a * b
+        if p > 0.0:
+            s[k] = p / (0.5 * (a * a + b * b) + (drel * sc) ** 2)
+    q = np.zeros(n)
+    for m in range(2, n - 2):
+        q[m] = s[m - 1] * s[m] * t[m]
+    for i in range(3, n - 3):
+        out[i] = c * (-q[i - 2] + 3.0 * q[i - 1] - 3.0 * q[i] + q[i + 1])
+
+
+@njit(cache=True)
+def _det_rate_into(rate, rate_ko, g_rr, g_tt, g_rr_rhs, g_tt_rhs):
+    """rate = d ln det(gtilde)/dt of the RHS; reset the filter part."""
+    for i in range(rate.size):
+        rate[i] = g_rr_rhs[i] / g_rr[i] + 2.0 * g_tt_rhs[i] / g_tt[i]
+        rate_ko[i] = 0.0
+
+
+@njit(cache=True)
+def _det_add_ko(rate_ko, out, ui, w):
+    """Add a filter term's share w * out/ui of d ln det/dt."""
+    for i in range(rate_ko.size):
+        rate_ko[i] += w * out[i] / ui[i]
+
+
+@njit(cache=True)
+def _det_stage_stats(g_rr, g_tt, r2, rate, rate_ko, ng):
+    """One pass over interior points: max|ln D|, sum (ln D)^2, max|D-1|,
+    min D, max|rate+rate_ko| and its index, max|rate_ko|."""
+    corr = 0.0
+    l2sq = 0.0
+    dev = 0.0
+    dmin = np.inf
+    rmax = -1.0
+    jr = ng
+    rko = 0.0
+    for i in range(ng, g_rr.size - ng):
+        q = g_tt[i] / r2[i]
+        D = g_rr[i] * q * q
+        dmin = min(dmin, D)
+        dev = max(dev, abs(D - 1.0))
+        if D > 0.0:
+            l = np.log(D)
+            corr = max(corr, abs(l))
+            l2sq += l * l
+        a = abs(rate[i] + rate_ko[i])
+        if a > rmax:
+            rmax = a
+            jr = i
+        rko = max(rko, abs(rate_ko[i]))
+    return corr, l2sq, dev, dmin, rmax, jr, rko
 
 
 def enforce_unit_det(g_rr, g_tt, r):

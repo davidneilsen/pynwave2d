@@ -201,6 +201,8 @@ parameter-file keys.  A lapse gauge that needs an extra evolved field sets
 |-----|---------|-------------|
 | `enforce_det` | `true` | Keep det(gtilde) = `grr (gtt/r^2)^2` = 1: re-split the initial data onto it and rescale `grr`, `gtt` by det^(-1/3) after every RK stage (see below). `false` gives the unprojected evolution |
 | `log_ko` | `false` | Apply RHS filters (KO) to `ln grr` and `ln(gtt/r^2)` instead of `grr`, `gtt`, so KO no longer drives det(gtilde) off 1 (see below). Not standard BSSN; opt-in |
+| `ko_gate` | `[]` | Fields whose KO6 RHS filter is gated by sign alternation of third differences, e.g. `["chi", "alpha"]`: no dissipation on monotone or kinked puncture profiles (see below). Not standard BSSN; opt-in |
+| `lapse_positivity` | `false` | Limit lapse advection + KO so that no RK stage can carry alpha below zero (first-order upwind fallback per cell, state never clipped). For gauges where alpha = 0 is invariant (1+log, harmonic). Not standard BSSN; opt-in |
 
 ### Output
 
@@ -226,7 +228,9 @@ parameter-file keys.  A lapse gauge that needs an extra evolved field sets
   `mask_inner_radius` and outside `bhmask_outer_radius`.  When the horizon
   finder fails, `horizon_found` is `False`, `radius_bh` and `mass_bh` are 0,
   and the mask keeps the last valid horizon radius.  `Gamcon` is the norm
-  of the Gamma-tilde definition constraint.
+  of the Gamma-tilde definition constraint.  Seven det(gtilde) columns
+  follow (output only; see "det(gtilde) diagnostics" below):
+  `det_rate, det_rate_r, det_rate_ko, det_corr, det_min, det_dev, det_l2`.
 
 ---
 
@@ -324,6 +328,88 @@ data already satisfy det = 1, and they are bitwise unchanged.
 `enforce_det = false` reproduces runs made before this option existed,
 bitwise.  Set it explicitly in parameter files whose recorded results you
 need to reproduce.
+
+### det(gtilde) diagnostics
+
+`bssn_constraints.dat` reports how far each RK stage moves D = det(gtilde) =
+`grr (gtt/r^2)^2` off 1, measured in `apply_bcs` before the rescale (with
+`enforce_det = false` they track the unprojected drift).  Each value is the
+maximum (for `det_min`, the minimum) over all stages since the previous row,
+over interior points without the BH mask; the t = 0 row is NaN.
+
+| column | meaning |
+|---|---|
+| `det_rate` | max \|d ln D/dt\| of the full RHS (equations + filters). Per unit time, so it compares across resolutions. For the Lagrangian system it vanishes identically in the continuum; without KO what remains is the upwind-vs-centred advection mismatch, zero when `beta = 0` |
+| `det_rate_r` | \|r\| where `det_rate` peaks |
+| `det_rate_ko` | the same rate from the RHS filter (KO) term alone, `K_rr/grr + 2 K_tt/gtt`; zero for `log_ko` on det = 1 data |
+| `det_corr` | max \|ln D\|, the size of the correction the rescale applies (each component by D^(-1/3)) |
+| `det_min` | min D, as Dendro-GR's `MIN_DET_GT` (pre-enforcement, interval-reset) |
+| `det_dev` | max \|D - 1\|, the literature's `D` (or `S`) constraint residual |
+| `det_l2` | sqrt(dr sum (ln D)^2) |
+
+`det_corr`, `det_dev` and `det_l2` scale with the stage step (dt), so compare
+them only at equal `cfl` and spacing; use `det_rate` across resolutions.
+The diagnostics do not change the evolution (bitwise; tested).  They run in
+numba kernels; at Nx = 801 they add 2-6% to the 1D step time.
+
+### Alternation-gated KO (`ko_gate`, opt-in)
+
+KO6 is `-(sigma/64h) d3^T d3 u` with `d3` the third difference.  For the
+fields listed in `ko_gate` the term becomes `-(sigma/64h) d3^T W d3 u`,
+with `w_m = s_{m-1} s_m` and `s_k = max(-t_k t_{k+1}, 0) / ((t_k^2 +
+t_{k+1}^2)/2 + delta^2)` in [0, 1], where `t = d3 u`.  So w = 1 on the
+odd-even mode, and w = 0 wherever `d3 u` does not change sign twice in a
+row.  Puncture power laws |r - r0|^p (p = 1 to 6, any sub-cell offset,
+asymmetric amplitudes) change sign at most once, so KO6's first-cell kick
+on them (which drives chi and alpha negative) is removed exactly.  The
+frozen operator is negative semidefinite and bounded by KO6.  Its dead
+zone: noise smaller than about |h^3 u'''|/8, the background's own third
+difference, is not damped.
+
+Evidence (half domain, E642, KO6 sigma .5, det rescale, `ko_gate =
+["chi", "alpha"]` vs standard KO; R = 80, h = .05/.025/.0125, 60 M): all
+runs complete.  Standard KO first drives chi negative within .01-.04 M at
+every h (min -2.9e-4/-1.3e-4/-4.7e-5); with the gate chi stays positive at
+every RK stage at h = .05 and .025, and at h = .0125 first dips at 22.5 M
+to -3.8e-7.  Min alpha improves from -3.2e-4/-5.4e-3/-7.5e-3 to
+-2.9e-6/-4.9e-4/-2.2e-4.  The remainder comes from two terms at the
+alpha minimum (per-stage attribution, R = 20): at h = .05 the upwind
+lapse advection alone; at h = .025 also the gated KO, which stays on
+next to an under-resolved one-cell alpha bump (its third differences
+alternate like noise) and pushes about twice as hard as advection.
+H in [.5, 2) converges at the same rate: it is 35x lower than standard
+KO at 10 M (h = .0125) and 1.4-2x higher at 20-60 M.  H in [2, 6) and the
+horizon mass agree.  Gating every field is not recommended: it lowers
+early H but raises H 100x at 20 M on the finest grid.
+
+### Lapse positivity limiter (`lapse_positivity`, opt-in)
+
+For 1+log and harmonic slicing the gauge source `-alpha^2 f(alpha) K`
+vanishes at alpha = 0, so in the continuum only transport can reach zero,
+and transport preserves sign.  Discretely two terms cross it: the upwind
+advection stencil and KO dissipation.  With `lapse_positivity = true` the
+alpha rate is split as `S + A_L + X`: `S` is the rest of the RHS, `A_L`
+is first-order upwind advection (a convex combination for
+`beta dt / h <= 1`), and `X = (A_H - A_L) + KO` is the anti-diffusive
+remainder (`A_H` is the advection stencil actually used).  In each cell
+`X` is scaled by the largest theta in [0, 1] that keeps `alpha + dt (S +
+A_L + theta X) >= 0`.  theta = 1, the unlimited rate to round-off,
+wherever no crossing would occur; the state is never clipped.  The
+solver sets the step bound (`positivity_tau = dt`).  Under shock-avoiding
+slicing the source itself crosses zero; the limiter does not stop that and
+only drops `X` in cells already crossing, so leave it off there.
+
+Evidence (half domain, E642, KO6 sigma .5, det rescale): per-stage
+attribution at the alpha minimum puts the remaining negative alpha on
+advection (h = .05) and on gated KO beside an under-resolved one-cell
+alpha bump (h = .025).  With `ko_gate = ["chi", "alpha"]` and the limiter
+(R = 80, h = .05/.025/.0125, 60 M), min alpha over every RK stage is
+>= -1e-22 (gate alone: -2.9e-6/-4.9e-4/-2.2e-4); H in [.5, 2) and the
+horizon mass equal the gate-only runs to the printed digits.  With
+standard KO and the limiter (R = 20, 40 M) alpha is likewise >= -1.4e-21
+and H is unchanged (halved at h = .0125, 10 M).  The same limiter on chi
+fails: it lets the first-cell chi drain to ~1e-26 and the run crashes at
+h = .0125, because chi = 0 is singular in BSSN while alpha = 0 is not.
 
 ### Log KO on the conformal metric (`log_ko`, opt-in)
 
