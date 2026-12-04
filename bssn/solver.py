@@ -95,6 +95,7 @@ def main(parfile):
         sommerfeld_tail=params.get("sommerfeld_tail", True),
         enforce_det=params.get("enforce_det", True),
         log_ko=params.get("log_ko", False),
+        ko_gate=params.get("ko_gate", []),
     )
     eqs.initialize(g, params)
     require_finite_state(eqs.u, 0, eqs.u_names)
@@ -135,7 +136,8 @@ def main(parfile):
     conname = f"{output_dir}/bssn_constraints.dat"
     confile = open(conname, mode="w", newline="")
     writer = csv.writer(confile)
-    writer.writerow(["time", "Ham", "Mom", "radius_bh", "mass_bh", "horizon_found", "mask_inner_radius", "Gamcon"])
+    det_keys = list(eqs.DET_STAT_KEYS)
+    writer.writerow(["time", "Ham", "Mom", "radius_bh", "mass_bh", "horizon_found", "mask_inner_radius", "Gamcon"] + det_keys)
     writer.writerow(
         [
             time,
@@ -147,6 +149,7 @@ def main(parfile):
             mask_radius,
             l2norm_mask(eqs.C[2], dr, bhmask),
         ]
+        + [eqs.pop_det_stats()[k] for k in det_keys]
     )
 
     filvar = None
@@ -193,7 +196,9 @@ def main(parfile):
                 f"Step {i:d}, t={time:.2e}, |chi|={l2norm_mask(eqs.u[0], dr, bhmask):.2e}, |grr|={l2norm_mask(eqs.u[1], dr, bhmask):.2e}, |gtt|={l2norm_mask(eqs.u[2], dr, bhmask):.2e}, |Arr|={l2norm_mask(eqs.u[3], dr, bhmask):.2e}, |K|={l2norm_mask(eqs.u[4], dr, bhmask):.2e}, |Gt|={l2norm_mask(eqs.u[5], dr, bhmask):.2e}, |alpha|={l2norm_mask(eqs.u[6], dr, bhmask):.2e}, |beta|={l2norm_mask(eqs.u[7], dr, bhmask):.2e}, |gB|={l2norm_mask(eqs.u[8], dr, bhmask):.2e}, |Ham|={hamnorm:.2e}, |Mom|={momnorm:.2e}, |Gamcon|={gamnorm:.2e}"
             )
             rbh, mbh = eqs.get_ah()
-            writer.writerow([time, hamnorm, momnorm, rbh, mbh, horizon_found, mask_radius, gamnorm])
+            dstats = eqs.pop_det_stats()
+            writer.writerow([time, hamnorm, momnorm, rbh, mbh, horizon_found, mask_radius, gamnorm]
+                            + [dstats[k] for k in det_keys])
         if i % output_interval == 0:
             fname = f"{output_dir}/bssn_{i:04d}.curve"
             butil.write_curve(fname, time, g.xi[0], eqs)

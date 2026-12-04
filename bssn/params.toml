@@ -13,6 +13,10 @@ enforce_det = true
 # Opt-in: KO on ln grr, ln(gtt/r^2) instead of grr, gtt (see README).
 log_ko = false
 
+# Opt-in: alternation-gated KO6 on these fields, e.g. ["chi", "alpha"]
+# (no dissipation on monotone or kinked puncture profiles; see README).
+ko_gate = []
+
 NGhost = 3
 cfl = 0.10
 D1 = ["JP6", "ME6"]
