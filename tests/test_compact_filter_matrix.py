@@ -4,7 +4,7 @@ import unittest
 from nwave.cf import NCompactFilter, CompactFilterTypes
 from nwave.types import CFDSolve, FilterApply
 
-def test_reusing_compact_filter_preserves_matrix_and_output(name):
+def check_reusing_compact_filter_preserves_matrix_and_output(name):
     kind = next(kind for kind in CompactFilterTypes if kind.name == name)
     x = np.linspace(0, 1, 65)
     def make(backend):
@@ -23,22 +23,22 @@ def test_reusing_compact_filter_preserves_matrix_and_output(name):
 
 class CompactFilterMatrixTest(unittest.TestCase):
     def test_F2(self):
-        test_reusing_compact_filter_preserves_matrix_and_output("F2")
+        check_reusing_compact_filter_preserves_matrix_and_output("F2")
 
     def test_JTT4(self):
-        test_reusing_compact_filter_preserves_matrix_and_output("JTT4")
+        check_reusing_compact_filter_preserves_matrix_and_output("JTT4")
 
     def test_JTT6(self):
-        test_reusing_compact_filter_preserves_matrix_and_output("JTT6")
+        check_reusing_compact_filter_preserves_matrix_and_output("JTT6")
 
     def test_JTT8(self):
-        test_reusing_compact_filter_preserves_matrix_and_output("JTT8")
+        check_reusing_compact_filter_preserves_matrix_and_output("JTT8")
 
     def test_JTP6(self):
-        test_reusing_compact_filter_preserves_matrix_and_output("JTP6")
+        check_reusing_compact_filter_preserves_matrix_and_output("JTP6")
 
     def test_JTP8(self):
-        test_reusing_compact_filter_preserves_matrix_and_output("JTP8")
+        check_reusing_compact_filter_preserves_matrix_and_output("JTP8")
 
 
 if __name__ == "__main__":
