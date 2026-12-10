@@ -202,6 +202,7 @@ parameter-file keys.  A lapse gauge that needs an extra evolved field sets
 | `enforce_det` | `true` | Keep det(gtilde) = `grr (gtt/r^2)^2` = 1: re-split the initial data onto it and rescale `grr`, `gtt` by det^(-1/3) after every RK stage (see below). `false` gives the unprojected evolution |
 | `log_ko` | `false` | Apply RHS filters (KO) to `ln grr` and `ln(gtt/r^2)` instead of `grr`, `gtt`, so KO no longer drives det(gtilde) off 1 (see below). Not standard BSSN; opt-in |
 | `ko_gate` | `[]` | Fields whose KO6 RHS filter is gated by sign alternation of third differences, e.g. `["chi", "alpha"]`: no dissipation on monotone or kinked puncture profiles (see below). Not standard BSSN; opt-in |
+| `lapse_positivity` | `false` | Limit lapse advection + KO so that no RK stage can carry alpha below zero (first-order upwind fallback per cell, state never clipped). For gauges where alpha = 0 is invariant (1+log, harmonic). Not standard BSSN; opt-in |
 
 ### Output
 
@@ -380,6 +381,35 @@ H in [.5, 2) converges at the same rate: it is 35x lower than standard
 KO at 10 M (h = .0125) and 1.4-2x higher at 20-60 M.  H in [2, 6) and the
 horizon mass agree.  Gating every field is not recommended: it lowers
 early H but raises H 100x at 20 M on the finest grid.
+
+### Lapse positivity limiter (`lapse_positivity`, opt-in)
+
+For 1+log and harmonic slicing the gauge source `-alpha^2 f(alpha) K`
+vanishes at alpha = 0, so in the continuum only transport can reach zero,
+and transport preserves sign.  Discretely two terms cross it: the upwind
+advection stencil and KO dissipation.  With `lapse_positivity = true` the
+alpha rate is split as `S + A_L + X`: `S` is the rest of the RHS, `A_L`
+is first-order upwind advection (a convex combination for
+`beta dt / h <= 1`), and `X = (A_H - A_L) + KO` is the anti-diffusive
+remainder (`A_H` is the advection stencil actually used).  In each cell
+`X` is scaled by the largest theta in [0, 1] that keeps `alpha + dt (S +
+A_L + theta X) >= 0`.  theta = 1, the unlimited rate to round-off,
+wherever no crossing would occur; the state is never clipped.  The
+solver sets the step bound (`positivity_tau = dt`).  Under shock-avoiding
+slicing the source itself crosses zero; the limiter does not stop that and
+only drops `X` in cells already crossing, so leave it off there.
+
+Evidence (half domain, E642, KO6 sigma .5, det rescale): per-stage
+attribution at the alpha minimum puts the remaining negative alpha on
+advection (h = .05) and on gated KO beside an under-resolved one-cell
+alpha bump (h = .025).  With `ko_gate = ["chi", "alpha"]` and the limiter
+(R = 80, h = .05/.025/.0125, 60 M), min alpha over every RK stage is
+>= -1e-22 (gate alone: -2.9e-6/-4.9e-4/-2.2e-4); H in [.5, 2) and the
+horizon mass equal the gate-only runs to the printed digits.  With
+standard KO and the limiter (R = 20, 40 M) alpha is likewise >= -1.4e-21
+and H is unchanged (halved at h = .0125, 10 M).  The same limiter on chi
+fails: it lets the first-cell chi drain to ~1e-26 and the run crashes at
+h = .0125, because chi = 0 is singular in BSSN while alpha = 0 is not.
 
 ### Log KO on the conformal metric (`log_ko`, opt-in)
 

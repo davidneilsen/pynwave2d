@@ -17,6 +17,10 @@ log_ko = false
 # (no dissipation on monotone or kinked puncture profiles; see README).
 ko_gate = []
 
+# Opt-in: limit advection + KO so a stage cannot carry alpha below 0
+# (1+log/harmonic slicing, where alpha = 0 is invariant; see README).
+lapse_positivity = false
+
 NGhost = 3
 cfl = 0.10
 D1 = ["JP6", "ME6"]

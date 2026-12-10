@@ -75,6 +75,7 @@ class BSSN(Equations):
         enforce_det=True,
         log_ko=False,
         ko_gate=(),
+        lapse_positivity=False,
     ):
         """
         Initialize the BSSN equations.
@@ -120,6 +121,22 @@ class BSSN(Equations):
             gated operator is negative semidefinite and bounded by KO6.  Not
             standard BSSN, so default empty (bitwise unchanged).  Requires
             KO6 RHS filters; not allowed on grr/gtt together with log_ko.
+        lapse_positivity : bool
+            Limit the lapse RHS so that no stage step of size positivity_tau
+            (the solver sets it to dt) can carry a cell of alpha below zero
+            through advection or RHS filtering.  The alpha rate is split as
+            S + A_L + X: S is the gauge source (-alpha^2 f K, zero at
+            alpha = 0 for 1+log and harmonic slicing), A_L is first-order
+            upwind advection (a convex combination for beta tau/h <= 1), and
+            X = (A_H - A_L) + KO is the anti-diffusive remainder (A_H is the
+            advection stencil actually used).  X is scaled by the largest
+            theta in [0, 1] with alpha + tau (S + A_L + theta X) >= 0; the
+            state itself is never clipped.  theta = 1 (bitwise-equal rate up
+            to round-off) wherever no crossing would occur.  It does not stop
+            a gauge source that drives alpha negative (shock-avoiding
+            slicing); there it only drops X in the cells that are already
+            crossing.  Not standard BSSN, so default off.  Not available
+            with second-order (n_aux) lapse gauges.
         lapse_gauge : gauges.LapseGauge
             Lapse gauge from gauges.LAPSE_GAUGES; default 1+log with k = 2.
             A gauge with n_aux = 1 (the telegrapher) adds a 10th evolved field.
@@ -193,6 +210,16 @@ class BSSN(Equations):
         if self.log_ko and {"grr", "gtt"} & set(ko_gate):
             raise ValueError("ko_gate cannot include grr/gtt when log_ko is on")
         self.ko_gate = frozenset(self.u_names.index(n) for n in ko_gate)
+        if not isinstance(lapse_positivity, (bool, np.bool_)):
+            raise ValueError("lapse_positivity must be a boolean")
+        if lapse_positivity and self.lapse_gauge.n_aux:
+            raise ValueError("lapse_positivity needs a first-order (Bona-Masso) lapse gauge")
+        self.lapse_positivity = bool(lapse_positivity)
+        self.positivity_tau = None  # stage step bound; the solver sets dt
+        self._lp_base = np.zeros(nx)  # S + A_L
+        self._lp_xadv = np.zeros(nx)  # A_H - A_L
+        self._lp_filtered = False
+        self._ng = g.nghost
         self.c_names = ["ham", "mom", "gamcom"]
         self.outer_bc = outer_bc
         # gtt's falloff/asymptote entries are unused: rhs() applies
@@ -740,6 +767,22 @@ class BSSN(Equations):
             raise ValueError("BSSN outer boundary condition not initialized")
 
 
+        if self.lapse_positivity:
+            if self.positivity_tau is None:
+                raise ValueError("lapse_positivity: set positivity_tau (dt) first")
+            _lapse_split(self._lp_base, self._lp_xadv, alpha_rhs, alpha,
+                         beta_r, ad_alpha, float(lambda_lapse), g.dx[0])
+            # RK4 calls filter_rhs() for each RHS filter; the limit is
+            # applied there so that it sees the KO term.  Without RHS
+            # filters, apply it here.
+            self._lp_filtered = any(
+                fx.get_apply_filter() == FilterApply.RHS for fx in g.Filter
+            )
+            if not self._lp_filtered:
+                alpha_rhs += _lapse_limit(alpha, self._lp_base, self._lp_xadv,
+                                          np.zeros_like(alpha),
+                                          self.positivity_tau, g.nghost)
+
         # d ln det(gtilde)/dt implied by this RHS.  For the Lagrangian
         # system (v = 1) it vanishes identically in the continuum; what is
         # left is discretization error (upwind vs centred advection).
@@ -1086,6 +1129,12 @@ class BSSN(Equations):
             _alternation_ko6(out, ui, fx.get_sigma() / (64.0 * fx.dx))
         else:
             out = fx.filter(ui)
+        if self.lapse_positivity and i == self.U_ALPHA and self._lp_filtered:
+            # rate becomes S + A_L + theta (A_H - A_L + KO); RK adds this
+            # term to S + A_H.  (One RHS filter assumed: with several, each
+            # is limited separately against the same base.)
+            out = _lapse_limit(ui, self._lp_base, self._lp_xadv, out,
+                               self.positivity_tau, self._ng)
         if i == self.U_GRR or i == self.U_GTT:
             _det_add_ko(self._det_rate_ko, out, ui,
                         1.0 if i == self.U_GRR else 2.0)
@@ -1532,6 +1581,43 @@ def extrapolate_deriv(u, order=4):
         ) / 10756
     else:
         raise ValueError("Invalid order. Must be 4, 5 or 6.")
+
+
+@njit(cache=True)
+def _lapse_split(base, xadv, rate, a, beta, ad, lam, h):
+    # rate = S + lam beta ad (A_H);  base = S + A_L,  xadv = A_H - A_L, with
+    # A_L the first-order upwind lam beta Da (same side as the advection
+    # stencil: beta >= 0 looks toward +r).
+    n = a.size
+    for i in range(n):
+        lo = 0.0
+        if 0 < i < n - 1:
+            if beta[i] >= 0.0:
+                lo = (a[i + 1] - a[i]) / h
+            else:
+                lo = (a[i] - a[i - 1]) / h
+        ah = lam * beta[i] * ad[i]
+        al = lam * beta[i] * lo
+        base[i] = rate[i] - ah + al
+        xadv[i] = ah - al
+
+
+@njit(cache=True)
+def _lapse_limit(a, base, xadv, ko, tau, ng):
+    # Returns theta X - xadv with X = xadv + ko: added to S + A_H this gives
+    # S + A_L + theta X.  theta is the largest value in [0, 1] keeping
+    # a + tau (S + A_L + theta X) >= 0; 1 where X >= 0 or no crossing.
+    n = a.size
+    out = np.empty(n)
+    for i in range(n):
+        x = xadv[i] + ko[i]
+        th = 1.0
+        if ng <= i < n - ng and x < 0.0:
+            low = a[i] + tau * base[i]
+            if low + tau * x < 0.0:
+                th = min(1.0, max(0.0, low / (-tau * x)))
+        out[i] = th * x - xadv[i]
+    return out
 
 
 @njit(cache=True)
