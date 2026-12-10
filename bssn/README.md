@@ -60,7 +60,7 @@ Parameter files are [TOML](https://toml.io), passed as the sole argument to
 | `DerivSolveMethod` | `"LUSOLVE"` | Linear solver for compact stencils: `LUSOLVE`, `SCIPY`, `PENTAPY`, `D_LU`, `D_INV` |
 
 Stencil names: explicit `E4`, `E42`, `E44`, `E6`/`E642`, `E666`; compact `JT4`, `JT6`,
-`JP6`, `JP6_JT4`, `KP4` (D1 only), `DSQ6A`, `DSQ6B`; mixed `ME4`/`ME44`, `ME6`/`ME642`.
+`JP6`, `JP6_JT4`, `JP6_CS`, `KP4` (D1 only), `DSQ6A`, `DSQ6B`; mixed `ME4`/`ME44`, `ME6`/`ME642`.
 
 `JT6` is available for both derivatives (sixth order everywhere; Tyler 2007,
 BYU MS thesis, Tables 2, 25 and 27), and is the most accurate choice.
@@ -69,6 +69,16 @@ linear function is differentiated wrongly there.  `JP6_JT4` keeps the JP6
 interior (sixth order) and uses the two JT4 boundary rows (fourth order).
 Unlike `JT6`, it is also stable with Dirichlet boundaries.  Both work with
 `BHMask`; `JP6` itself is left unchanged.
+
+`JP6_CS` keeps the JP6 interior and first boundary row and replaces the second
+row with the purpose-built closures from cubesphere (`src/derivs.cpp`), so it is
+sixth order at the edge.  For sin(11x) on [-1, 1] with N = 641 its edge error is
+5e-10 for D1 and 6e-8 for D2 (`JP6_JT4`: 5e-7 and 1e-4).  It works with
+`BHMask` and is stable for the radial wave with the Sommerfeld outer boundary,
+but like `JT6` its D2 is unstable for the wave equation with Dirichlet
+boundaries.  Its D2 round-off is also 10-50x larger than `JP6_JT4`'s: the
+second-row left-hand side is not diagonally dominant, and the D2 left-hand
+matrix has condition number ~2e6 (`JT6`: ~2e4), independent of N.
 
 ### BH stencil mask *(optional)*
 

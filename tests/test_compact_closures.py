@@ -1,5 +1,5 @@
 """
-Boundary closures of the sixth-order compact stencils: D2_JT6 and JP6_JT4.
+Boundary closures of the sixth-order compact stencils: D2_JT6, JP6_JT4 and JP6_CS.
 
 Run from the repository root:  python -m pytest tests/test_compact_closures.py
 """
@@ -41,7 +41,8 @@ def exact_power(x, degree, order):
 class ClosureTests(unittest.TestCase):
     # (name, derivative order, exact through degree, edge order, atol)
     CASES = [("JT6", 2, 7, 6, 1e-7),
-             ("JP6_JT4", 1, 4, 4, 1e-10), ("JP6_JT4", 2, 5, 4, 1e-7)]
+             ("JP6_JT4", 1, 4, 4, 1e-10), ("JP6_JT4", 2, 5, 4, 1e-7),
+             ("JP6_CS", 1, 6, 6, 1e-10), ("JP6_CS", 2, 7, 6, 1e-7)]
 
     def test_exact_on_polynomials_at_every_point(self):
         x = np.linspace(-1.0, 1.0, 81)
@@ -86,14 +87,17 @@ class ClosureTests(unittest.TestCase):
         f = np.exp(0.3 * x) + np.sin(4 * x + 0.2)
         for name, order, *_ in self.CASES:
             d = operator(x, order, name)
+            # JP6_CS D2's matrices are exactly mirror-symmetric, but its
+            # left-hand side has cond ~2e6 (JT6: ~2e4), so round-off is larger.
+            tol = 1e-7 if (name, order) == ("JP6_CS", 2) else 2e-10
             np.testing.assert_allclose(d.grad(f[::-1]), (-1) ** order * d.grad(f)[::-1],
-                                       rtol=2e-10, atol=2e-10)
+                                       rtol=tol, atol=tol)
 
     def test_radial_wave_with_sommerfeld_boundary_is_stable(self):
         # u_tt = u_rr + 2 u_r / r on r in [10, 20], with the solver's
         # Sommerfeld condition on the outer three points; the inner three
         # points are held fixed.  RK4 at CFL 0.1 must not amplify any mode.
-        for d1, d2 in (("JT6", "JT6"), ("JP6_JT4", "JP6_JT4")):
+        for d1, d2 in (("JT6", "JT6"), ("JP6_JT4", "JP6_JT4"), ("JP6_CS", "JP6_CS")):
             for n in (64, 128):
                 h = 10 / (n - 7)
                 r = 10 + (np.arange(n) - 3) * h
@@ -124,18 +128,32 @@ class ClosureTests(unittest.TestCase):
             wave = np.block([[np.zeros((m, m)), np.eye(m)], [DD, np.zeros((m, m))]])
             self.assertLessEqual(np.linalg.eigvals(wave).real.max(), 1e-7)
 
+    def test_jp6_cs_dirichlet_wave_is_unstable(self):
+        # Known limitation, recorded so a change is noticed: like JT6, the
+        # cubesphere D2 closure has growing modes on rows 1-2 when both ends
+        # are held fixed.  Use JP6_JT4 for Dirichlet problems.
+        for n in (32, 64):
+            x = np.linspace(0.0, 1.0, n)
+            DD = matrix(x, 2, "JP6_CS")[1:-1, 1:-1]
+            m = n - 2
+            wave = np.block([[np.zeros((m, m)), np.eye(m)], [DD, np.zeros((m, m))]])
+            self.assertGreater(np.linalg.eigvals(wave).real.max(), 1.0)
+
     def test_parameter_names_select_the_operators(self):
         self.assertIs(bssnutils.get_d1_type("JP6"), DerivType.D1_JP6)
         self.assertIs(bssnutils.get_d1_type("JP6_JT4"), DerivType.D1_JP6_JT4)
         self.assertIs(bssnutils.get_d2_type("JP6_JT4"), DerivType.D2_JP6_JT4)
+        self.assertIs(bssnutils.get_d1_type("JP6_CS"), DerivType.D1_JP6_CS)
+        self.assertIs(bssnutils.get_d2_type("JP6_CS"), DerivType.D2_JP6_CS)
         self.assertIs(bssnutils.get_d2_type("JT6"), DerivType.D2_JT6)
         x = np.linspace(-2.0, 2.0, 97)
-        for name in ("JT6", "JP6_JT4"):
+        for name in ("JT6", "JP6_JT4", "JP6_CS"):
             params = {"D1": [name, "ME642"], "D2": [name, "ME642"],
                       "BHMask": True, "BHMaskPos": 0.0, "BHMaskWidth": 0.05}
             D, DD = bssnutils.init_derivative_operators(x, params)
             np.testing.assert_allclose(D.grad(x), 1.0, rtol=0, atol=1e-10)
-            np.testing.assert_allclose(DD.grad(x * x), 2.0, rtol=0, atol=1e-8)
+            atol = 1e-7 if name == "JP6_CS" else 1e-8  # see test_reflection_parity
+            np.testing.assert_allclose(DD.grad(x * x), 2.0, rtol=0, atol=atol)
 
 
 if __name__ == "__main__":

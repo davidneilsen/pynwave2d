@@ -18,6 +18,7 @@ CompactFirstDerivatives = [
     DerivType.D1_JT6,
     DerivType.D1_JP6,
     DerivType.D1_JP6_JT4,
+    DerivType.D1_JP6_CS,
     DerivType.D1_DSQ6A,
     DerivType.D1_DSQ6B,
     DerivType.D1_BYUP6,
@@ -37,6 +38,7 @@ CompactSecondDerivatives = [
     DerivType.D2_JT6,
     DerivType.D2_JP6,
     DerivType.D2_JP6_JT4,
+    DerivType.D2_JP6_CS,
     DerivType.D2_DSQ6A,
     DerivType.D2_DSQ6B,
     DerivType.D2_BYUP6,
@@ -398,6 +400,45 @@ def _coeffs_D2_JP6_JT4():
     P4, Q4 = _coeffs_D2_JTT4()
     P[1] = [P4[1][0], P4[0]]
     Q[1] = [Q4[1][0], Q4[0]]
+    return P, Q
+
+
+def _coeffs_D1_JP6_CS():
+    """
+    JP6 interior and first boundary row, with the purpose-built second boundary
+    row from cubesphere src/derivs.cpp (D1_JP6, imported 2026-07-17). Sixth
+    order at the edge.
+    """
+    P, Q = _coeffs_D1_JTP6()
+    P[1] = [P[1][0], np.array([1.0 / 12.0, 1.0, 3.0 / 2.0, 1.0 / 3.0])]
+    Q[1] = [
+        Q[1][0],
+        np.array([-47.0 / 144.0, -4.0 / 3.0, 3.0 / 4.0, 8.0 / 9.0, 1.0 / 48.0]),
+    ]
+    return P, Q
+
+
+def _coeffs_D2_JP6_CS():
+    """
+    Second-derivative counterpart of _coeffs_D1_JP6_CS (cubesphere
+    src/derivs.cpp D2_JP6). Sixth order at the edge, but like JT6 it is not
+    stable for the wave equation with Dirichlet boundaries.
+    """
+    P, Q = _coeffs_D2_JTP6()
+    P[1] = [P[1][0], np.array([23.0 / 711.0, 1.0, 547.0 / 158.0, 1169.0 / 1422.0])]
+    Q[1] = [
+        Q[1][0],
+        np.array(
+            [
+                421.0 / 632.0,
+                5465.0 / 1896.0,
+                -6935.0 / 948.0,
+                1045.0 / 316.0,
+                895.0 / 1896.0,
+                -23.0 / 1896.0,
+            ]
+        ),
+    ]
     return P, Q
 
 
@@ -1334,6 +1375,10 @@ def build_derivative(N: int, dtype: DerivType):
         Pmat, Qmat = _coeffs_D1_JP6_JT4()
     elif dtype == DerivType.D2_JP6_JT4:
         Pmat, Qmat = _coeffs_D2_JP6_JT4()
+    elif dtype == DerivType.D1_JP6_CS:
+        Pmat, Qmat = _coeffs_D1_JP6_CS()
+    elif dtype == DerivType.D2_JP6_CS:
+        Pmat, Qmat = _coeffs_D2_JP6_CS()
     elif dtype == DerivType.D1_KP4:
         Pmat, Qmat = _coeffs_D1_KP4()
     elif dtype == DerivType.D1_BYUP6:
