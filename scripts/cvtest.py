@@ -94,7 +94,11 @@ def load_all_curve_data(directory, field_name):
 
 
 def load_ah_radius(directory):
-    """Read (times, radius_bh) from a run's bssn_constraints.dat.
+    """Read (times, r_AH) from a run's bssn_constraints.dat.
+
+    Uses the mask_inner_radius column when present: the solver writes
+    radius_bh = 0 when the horizon finder fails, but mask_inner_radius keeps
+    the last valid horizon radius. Older files have only radius_bh.
 
     Returns (times ndarray, r_AH ndarray), or (None, None) if unavailable."""
     path = os.path.join(directory, "bssn_constraints.dat")
@@ -103,12 +107,18 @@ def load_ah_radius(directory):
     times, rah = [], []
     with open(path, "r") as f:
         reader = csv.reader(f)
-        header = next(reader, None)
+        header = next(reader, None) or []
+        if "mask_inner_radius" in header:
+            col = header.index("mask_inner_radius")
+        elif "radius_bh" in header:
+            col = header.index("radius_bh")
+        else:
+            col = 3
         for row in reader:
             if not row:
                 continue
             times.append(float(row[0]))
-            rah.append(float(row[3]))  # radius_bh column
+            rah.append(float(row[col]))
     return np.array(times), np.array(rah)
 
 
