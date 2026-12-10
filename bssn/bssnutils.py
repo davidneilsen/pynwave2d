@@ -401,13 +401,20 @@ def Xinit_filter(r, params):
     return filters
 
 @njit
-def set_bhmask(mask, r, rbh, rout):
+def set_bhmask(mask, r, rbh, rout, kin=1.0):
     """
-    Set the BH mask for the grid.
-    The mask is set to 1 for points outside the BH radius and 0 for points inside.
+    Set the two-sided BH mask for the grid.
+
+    The mask keeps the shell  kin*rbh < |r| < rout  (mask = 1) and zeros
+    everything else (mask = 0). The inner cutoff is scaled by kin:
+      - kin > 1 pushes the inner edge outside the horizon (avoids the
+        non-convergent puncture region);
+      - kin < 1 samples inside the horizon.
+    rbh is the apparent-horizon radius; rout is a fixed outer radius.
     """
+    rin = kin * rbh
     for i in range(len(r)):
-        if np.abs(r[i]) < rbh or np.abs(r[i]) > rout:
+        if np.abs(r[i]) < rin or np.abs(r[i]) > rout:
             mask[i] = 0
         else:
             mask[i] = 1
