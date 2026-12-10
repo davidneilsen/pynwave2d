@@ -124,6 +124,14 @@ class BSSN(Equations):
             raise ValueError("log_ko must be a boolean")
         self.log_ko = bool(log_ko)
         self._r2 = g.xi[0] ** 2
+        # det(gtilde) diagnostics: per-stage drift rates, set by rhs() and
+        # filter_rhs(), consumed by the next apply_bcs(); accumulated over
+        # an output interval and returned (then reset) by pop_det_stats().
+        nx = g.xi[0].size
+        self._det_rate_rhs = np.zeros(nx)
+        self._det_rate_ko = np.zeros(nx)
+        self._det_rate_fresh = False
+        self._det_stats = {}
         self._tail_geometry = (
             tail_bc.geometry(g.xi[0], g.nghost, extended_domain)
             if sommerfeld_tail and outer_bc == BSSNOuterBCType.SOMMERFELD else None
@@ -713,6 +721,14 @@ class BSSN(Equations):
             raise ValueError("BSSN outer boundary condition not initialized")
 
 
+        # d ln det(gtilde)/dt implied by this RHS.  For the Lagrangian
+        # system (v = 1) it vanishes identically in the continuum; what is
+        # left is discretization error (upwind vs centred advection).
+        # Filters add their part in filter_rhs().
+        _det_rate_into(self._det_rate_rhs, self._det_rate_ko,
+                       g_rr, g_tt, g_rr_rhs, g_tt_rhs)
+        self._det_rate_fresh = True
+
         DEBUG3 = False
         if DEBUG3:
             print("v = ", v)
@@ -1041,10 +1057,15 @@ class BSSN(Equations):
     def filter_rhs(self, i, ui, fx):
         """RHS-filter term; with log_ko, filter ln g_rr and ln(g_tt / r^2)."""
         if self.log_ko and i == self.U_GRR:
-            return ui * fx.filter(np.log(ui))
-        if self.log_ko and i == self.U_GTT:
-            return ui * fx.filter(np.log(ui / self._r2))
-        return fx.filter(ui)
+            out = ui * fx.filter(np.log(ui))
+        elif self.log_ko and i == self.U_GTT:
+            out = ui * fx.filter(np.log(ui / self._r2))
+        else:
+            out = fx.filter(ui)
+        if i == self.U_GRR or i == self.U_GTT:
+            _det_add_ko(self._det_rate_ko, out, ui,
+                        1.0 if i == self.U_GRR else 2.0)
+        return out
 
     def apply_bcs(self, u, g: Grid):
         """
@@ -1088,6 +1109,7 @@ class BSSN(Equations):
         if self.lapse_gauge.n_aux and not self.extended_domain:
             set_inner_regularity(u[self.U_LAPSE_AUX], ng, 1)  # A is even, like alpha
 
+        self._record_det_stats(u, g)
         if self.enforce_det:
             enforce_unit_det(u[self.U_GRR], u[self.U_GTT], g.xi[0])
             if not self.extended_domain:
@@ -1095,6 +1117,49 @@ class BSSN(Equations):
                 # the rescale alone breaks parity at 1e-15; refill them.
                 set_inner_regularity(u[self.U_GRR], ng, 1)
                 set_inner_regularity(u[self.U_GTT], ng, 1)
+
+    DET_STAT_KEYS = ("det_rate", "det_rate_r", "det_rate_ko", "det_corr",
+                     "det_min", "det_dev", "det_l2")
+
+    def _record_det_stats(self, u, g: Grid):
+        """Accumulate det(gtilde) diagnostics for one stage (output only).
+
+        Called from apply_bcs before the det rescale, so D is the det the
+        rescale is about to remove.  Interior points only.  Per stage:
+          det_rate    max |d ln D/dt| of the full RHS (incl. filters), and
+          det_rate_r  the |r| where it peaks;
+          det_rate_ko max |d ln D/dt| of the filter term alone;
+          det_corr    max |ln D| (size of the rescale's correction);
+          det_min     min D (as in Dendro-GR's MIN_DET_GT);
+          det_dev     max |D - 1|;
+          det_l2      sqrt(dr sum (ln D)^2).
+        The interval value is the max (det_min: min) over stages.
+        """
+        ng = g.nghost
+        (corr, l2sq, dev, dmin, rate, jr, rko) = _det_stage_stats(
+            u[self.U_GRR], u[self.U_GTT], self._r2, self._det_rate_rhs,
+            self._det_rate_ko, ng)
+        st = self._det_stats
+        bad = not dmin > 0.0
+        corr = np.inf if bad else corr
+        l2 = np.inf if bad else float(np.sqrt(g.dx[0] * l2sq))
+        st["det_corr"] = max(st.get("det_corr", -np.inf), corr)
+        st["det_l2"] = max(st.get("det_l2", -np.inf), l2)
+        st["det_dev"] = max(st.get("det_dev", -np.inf), dev)
+        st["det_min"] = min(st.get("det_min", np.inf), dmin)
+        if self._det_rate_fresh:
+            if rate > st.get("det_rate", -np.inf):
+                st["det_rate"] = rate
+                st["det_rate_r"] = float(abs(g.xi[0][jr]))
+            st["det_rate_ko"] = max(st.get("det_rate_ko", -np.inf), rko)
+            self._det_rate_fresh = False
+
+    def pop_det_stats(self):
+        """Return the det diagnostics accumulated since the last call
+        (NaN for any not sampled) and reset the accumulators."""
+        out = {k: self._det_stats.get(k, np.nan) for k in self.DET_STAT_KEYS}
+        self._det_stats = {}
+        return out
 
     def cal_constraints(self, u, g: Grid):
         """
@@ -1443,6 +1508,49 @@ def extrapolate_deriv(u, order=4):
         ) / 10756
     else:
         raise ValueError("Invalid order. Must be 4, 5 or 6.")
+
+
+@njit(cache=True)
+def _det_rate_into(rate, rate_ko, g_rr, g_tt, g_rr_rhs, g_tt_rhs):
+    """rate = d ln det(gtilde)/dt of the RHS; reset the filter part."""
+    for i in range(rate.size):
+        rate[i] = g_rr_rhs[i] / g_rr[i] + 2.0 * g_tt_rhs[i] / g_tt[i]
+        rate_ko[i] = 0.0
+
+
+@njit(cache=True)
+def _det_add_ko(rate_ko, out, ui, w):
+    """Add a filter term's share w * out/ui of d ln det/dt."""
+    for i in range(rate_ko.size):
+        rate_ko[i] += w * out[i] / ui[i]
+
+
+@njit(cache=True)
+def _det_stage_stats(g_rr, g_tt, r2, rate, rate_ko, ng):
+    """One pass over interior points: max|ln D|, sum (ln D)^2, max|D-1|,
+    min D, max|rate+rate_ko| and its index, max|rate_ko|."""
+    corr = 0.0
+    l2sq = 0.0
+    dev = 0.0
+    dmin = np.inf
+    rmax = -1.0
+    jr = ng
+    rko = 0.0
+    for i in range(ng, g_rr.size - ng):
+        q = g_tt[i] / r2[i]
+        D = g_rr[i] * q * q
+        dmin = min(dmin, D)
+        dev = max(dev, abs(D - 1.0))
+        if D > 0.0:
+            l = np.log(D)
+            corr = max(corr, abs(l))
+            l2sq += l * l
+        a = abs(rate[i] + rate_ko[i])
+        if a > rmax:
+            rmax = a
+            jr = i
+        rko = max(rko, abs(rate_ko[i]))
+    return corr, l2sq, dev, dmin, rmax, jr, rko
 
 
 def enforce_unit_det(g_rr, g_tt, r):

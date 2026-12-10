@@ -226,7 +226,9 @@ parameter-file keys.  A lapse gauge that needs an extra evolved field sets
   `mask_inner_radius` and outside `bhmask_outer_radius`.  When the horizon
   finder fails, `horizon_found` is `False`, `radius_bh` and `mass_bh` are 0,
   and the mask keeps the last valid horizon radius.  `Gamcon` is the norm
-  of the Gamma-tilde definition constraint.
+  of the Gamma-tilde definition constraint.  Seven det(gtilde) columns
+  follow (output only; see "det(gtilde) diagnostics" below):
+  `det_rate, det_rate_r, det_rate_ko, det_corr, det_min, det_dev, det_l2`.
 
 ---
 
@@ -324,6 +326,29 @@ data already satisfy det = 1, and they are bitwise unchanged.
 `enforce_det = false` reproduces runs made before this option existed,
 bitwise.  Set it explicitly in parameter files whose recorded results you
 need to reproduce.
+
+### det(gtilde) diagnostics
+
+`bssn_constraints.dat` reports how far each RK stage moves D = det(gtilde) =
+`grr (gtt/r^2)^2` off 1, measured in `apply_bcs` before the rescale (with
+`enforce_det = false` they track the unprojected drift).  Each value is the
+maximum (for `det_min`, the minimum) over all stages since the previous row,
+over interior points without the BH mask; the t = 0 row is NaN.
+
+| column | meaning |
+|---|---|
+| `det_rate` | max \|d ln D/dt\| of the full RHS (equations + filters). Per unit time, so it compares across resolutions. For the Lagrangian system it vanishes identically in the continuum; without KO what remains is the upwind-vs-centred advection mismatch, zero when `beta = 0` |
+| `det_rate_r` | \|r\| where `det_rate` peaks |
+| `det_rate_ko` | the same rate from the RHS filter (KO) term alone, `K_rr/grr + 2 K_tt/gtt`; zero for `log_ko` on det = 1 data |
+| `det_corr` | max \|ln D\|, the size of the correction the rescale applies (each component by D^(-1/3)) |
+| `det_min` | min D, as Dendro-GR's `MIN_DET_GT` (pre-enforcement, interval-reset) |
+| `det_dev` | max \|D - 1\|, the literature's `D` (or `S`) constraint residual |
+| `det_l2` | sqrt(dr sum (ln D)^2) |
+
+`det_corr`, `det_dev` and `det_l2` scale with the stage step (dt), so compare
+them only at equal `cfl` and spacing; use `det_rate` across resolutions.
+The diagnostics do not change the evolution (bitwise; tested).  They run in
+numba kernels; at Nx = 801 they add 2-6% to the 1D step time.
 
 ### Log KO on the conformal metric (`log_ko`, opt-in)
 
