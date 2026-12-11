@@ -2,6 +2,9 @@ import numpy as np
 import sys
 import os
 import csv
+import time as _time
+import shutil
+import subprocess
 
 # from pdb import set_trace as bp
 
@@ -107,6 +110,24 @@ def main(parfile):
 
     os.makedirs(output_dir, exist_ok=True)
 
+    # --- provenance: copy the par file + record the git commit into output_dir ---
+    try:
+        shutil.copy(parfile, os.path.join(output_dir, os.path.basename(parfile)))
+    except Exception as e:
+        print(f"Warning: could not copy par file into output_dir: {e}")
+    try:
+        githash = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            cwd=os.path.dirname(os.path.abspath(__file__)),
+            stderr=subprocess.DEVNULL,
+        ).decode().strip()
+    except Exception:
+        githash = "unknown"
+    with open(os.path.join(output_dir, "provenance.txt"), "w") as pf:
+        pf.write(f"git_commit = {githash}\n")
+        pf.write(f"parfile = {os.path.basename(parfile)}\n")
+        pf.write(f"level = {level}\n")
+
     Nt = params["Nt"] * (1 << level)
     time = 0.0
     dt = params["cfl"] * dr
@@ -124,8 +145,9 @@ def main(parfile):
     bhpts = int(rbh * len(r) / (r[-1] - r[0]))
     print(f"Horizon(s) found at {rbh:03f} with masses {mbh:03f} and bhpts={bhpts:d}")
     rmask = params.get("bhmask_outer_radius", 75.0)
+    kmask = params.get("bhmask_inner_scale_factor", 1.0)
     bhmask = np.ones(Nr, dtype=int)
-    butil.set_bhmask(bhmask, r, mask_radius, rmask)
+    butil.set_bhmask(bhmask, r, mask_radius, rmask, kmask)
 
     step = 0
     fname = f"{output_dir}/bssn_{step:04d}.curve"
@@ -163,6 +185,25 @@ def main(parfile):
                 filter_frequency = fx.get_frequency()
                 break
 
+    def write_timing(steps_done, aborted):
+        t_wall = _time.perf_counter() - t_wall0
+        per_step = t_wall / steps_done if steps_done > 0 else float("nan")
+        with open(os.path.join(output_dir, "timing.dat"), "w") as tf:
+            tf.write(f"N = {Nr}\n")
+            tf.write(f"level = {level}\n")
+            tf.write(f"Nt_target = {Nt}\n")
+            tf.write(f"steps_done = {steps_done}\n")
+            tf.write(f"aborted = {aborted}\n")
+            tf.write(f"final_time = {time}\n")
+            tf.write(f"wall_seconds = {t_wall:.6f}\n")
+            tf.write(f"wall_seconds_per_step = {per_step:.6e}\n")
+        print(
+            f"Timing: {steps_done} steps in {t_wall:.2f}s "
+            f"({per_step*1e3:.3f} ms/step), aborted={aborted}"
+        )
+
+    t_wall0 = _time.perf_counter()
+    steps_done = 0
     for i in range(1, Nt + 1):
         rk4.step(eqs, g, dt)
         if filter_frequency > 0 and i % filter_frequency == 0:
@@ -174,6 +215,7 @@ def main(parfile):
         try:
             require_finite_state(eqs.u, i, eqs.u_names)
         except FloatingPointError:
+            write_timing(steps_done, aborted=True)
             confile.close()
             raise
         time += dt
@@ -189,7 +231,7 @@ def main(parfile):
             print(
                 f"Horizon(s) found at {rbh:.03f} with masses {mbh:03f} and pts (radius)={bhpts:d}."
             )
-            butil.set_bhmask(bhmask, r, mask_radius, rmask)
+            butil.set_bhmask(bhmask, r, mask_radius, rmask, kmask)
         if i % print_interval == 0:
             hamnorm = l2norm_mask(eqs.C[0], dr, bhmask)
             momnorm = l2norm_mask(eqs.C[1], dr, bhmask)
@@ -207,6 +249,9 @@ def main(parfile):
             #fname = f"{output_dir}/rtheta_{i:04d}.curve"
             #butil.write_curve_functions(fname, ["rTheta"], time, g.xi[0], [rTheta])
 
+        steps_done = i
+
+    write_timing(steps_done, aborted=False)
 
     confile.close()
 

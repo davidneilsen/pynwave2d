@@ -98,17 +98,25 @@ def get_filter_apply(filter_str):
 
 
 def get_d1_type(d_str):
-    try:
+    # Hand-written operators win (keeps JP6, JT6, ... as they are); any other
+    # name falls back to the data-driven registry (nwave/data/operator_coeffs.json).
+    if d_str in d1_type_map:
         return d1_type_map[d_str]
-    except KeyError:
-        raise ValueError(f"Unknown D1 type string: '{d_str}'")
+    handle = registry_handle(d_str, 1)
+    if handle is not None:
+        return handle
+    raise ValueError(f"Unknown D1 type string: '{d_str}'")
 
 
 def get_d2_type(d_str):
-    try:
+    # Hand-written operators win (keeps JP6, JT6, ... as they are); any other
+    # name falls back to the data-driven registry (nwave/data/operator_coeffs.json).
+    if d_str in d2_type_map:
         return d2_type_map[d_str]
-    except KeyError:
-        raise ValueError(f"Unknown D2 type string: '{d_str}'")
+    handle = registry_handle(d_str, 2)
+    if handle is not None:
+        return handle
+    raise ValueError(f"Unknown D2 type string: '{d_str}'")
 
 
 def get_cfd_solve(d_str):
@@ -160,7 +168,7 @@ def init_derivative_operators(r, params):
         rbh_width = params.get("BHMaskWidth", 0.1)
         d1_0_type = get_d1_type(d1_list[0])
         d1_bh_type = get_d1_type(d1_list[1])
-        if d1_0_type and d1_bh_type in CompactFirstDerivatives:
+        if derivative_order(d1_0_type) == 1 and derivative_order(d1_bh_type) == 1:
             print(
                 f"init_derivative_operators>> Setting BH Masked derivative for D1. Background type: {d1_0_type}, BH type: {d1_bh_type}"
             )
@@ -177,7 +185,7 @@ def init_derivative_operators(r, params):
 
         d2_0_type = get_d2_type(d2_list[0])
         d2_bh_type = get_d2_type(d2_list[1])
-        if d2_0_type and d2_bh_type in CompactSecondDerivatives:
+        if derivative_order(d2_0_type) == 2 and derivative_order(d2_bh_type) == 2:
             print(
                 f"init_derivative_operators>> Setting BH Masked derivative for D2. Background type: {d2_0_type}, BH type: {d2_bh_type}"
             )
@@ -196,10 +204,10 @@ def init_derivative_operators(r, params):
             D1 = ExplicitFirst44_1D(dr)
         elif d1type == DerivType.D1_E642:
             D1 = ExplicitFirst642_1D(dr)
-        elif d1type in CompactFirstDerivatives:
+        elif derivative_order(d1type) == 1:
             D1 = NCompactDerivative.deriv(r, d1type, method)
         else:
-            raise NotImplementedError("D1 Type = {d1type}")
+            raise NotImplementedError(f"D1 Type = {d1type}")
 
         d2type = get_d2_type(d2_list[0])
         print(f"init_derivative_operators>>  Setting D2 type: {d2type}")
@@ -207,10 +215,10 @@ def init_derivative_operators(r, params):
             D2 = ExplicitSecond44_1D(dr)
         elif d2type == DerivType.D2_E642:
             D2 = ExplicitSecond642_1D(dr)
-        elif d2type in CompactSecondDerivatives:
+        elif derivative_order(d2type) == 2:
             D2 = NCompactDerivative.deriv(r, d2type, method)
         else:
-            raise NotImplementedError("D2 Type = {d2type}")
+            raise NotImplementedError(f"D2 Type = {d2type}")
     else:
         raise RuntimeError(
             "init_derivative_operators>> Failed to initialize derivative operators: D1 and D2 are unbound."
@@ -401,13 +409,20 @@ def Xinit_filter(r, params):
     return filters
 
 @njit
-def set_bhmask(mask, r, rbh, rout):
+def set_bhmask(mask, r, rbh, rout, kin=1.0):
     """
-    Set the BH mask for the grid.
-    The mask is set to 1 for points outside the BH radius and 0 for points inside.
+    Set the two-sided BH mask for the grid.
+
+    The mask keeps the shell  kin*rbh < |r| < rout  (mask = 1) and zeros
+    everything else (mask = 0). The inner cutoff is scaled by kin:
+      - kin > 1 pushes the inner edge outside the horizon (avoids the
+        non-convergent puncture region);
+      - kin < 1 samples inside the horizon.
+    rbh is the apparent-horizon radius; rout is a fixed outer radius.
     """
+    rin = kin * rbh
     for i in range(len(r)):
-        if np.abs(r[i]) < rbh or np.abs(r[i]) > rout:
+        if np.abs(r[i]) < rin or np.abs(r[i]) > rout:
             mask[i] = 0
         else:
             mask[i] = 1
