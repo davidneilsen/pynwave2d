@@ -100,6 +100,8 @@ def main(parfile):
         log_ko=params.get("log_ko", False),
         ko_gate=params.get("ko_gate", []),
         lapse_positivity=params.get("lapse_positivity", False),
+        upwind_advection=params.get("upwind_advection", None),
+        upwind_region=params.get("upwind_region", "all"),
     )
     eqs.initialize(g, params)
     require_finite_state(eqs.u, 0, eqs.u_names)

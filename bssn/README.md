@@ -58,6 +58,8 @@ Parameter files are [TOML](https://toml.io), passed as the sole argument to
 | `D1` | — | First-derivative stencil, or `[background, near-BH]` pair when `BHMask = true` |
 | `D2` | — | Second-derivative stencil, same form as `D1` |
 | `DerivSolveMethod` | `"LUSOLVE"` | Linear solver for compact stencils: `LUSOLVE`, `SCIPY`, `PENTAPY`, `D_LU`, `D_INV` |
+| `upwind_advection` | none | `"E4"` or `"E6"`: explicit upwind (lopsided) stencil for the β∂ᵣ advection terms. Explicit `D1` operators already upwind by default. A compact `D1` advects with the compact derivative; with a compact `D1` this key is only allowed together with `upwind_region = "mask"` (compact runs use compact derivatives for advection). Opt-in |
+| `upwind_region` | `"all"` | `"mask"`: apply `upwind_advection` only where a `BHMask` hybrid uses its explicit operator, blended with the same mask (centred compact advection outside). `"all"` is for explicit `D1` only. Opt-in |
 
 Stencil names: explicit `E4`, `E42`, `E44`, `E6`/`E642`, `E666`; compact `JT4`, `JT6`,
 `JP6`, `JP6_JT4`, `JP6_CS`, `KP4` (D1 only), `DSQ6A`, `DSQ6B`; mixed `ME4`/`ME44`, `ME6`/`ME642`.
@@ -102,6 +104,9 @@ the best second-derivative ones are `JTP6`, `BYUT4`, `JTT4` (~5e-9).
 | `BHMask` | false | Switch to the second `D1`/`D2` stencil near the puncture |
 | `BHMaskPos` | 0.0 | Puncture location |
 | `BHMaskWidth` | 0.1 | Transition half-width |
+| `BHMaskCore` | `BHMaskWidth` | Radius of the near-puncture (explicit) core: second stencil only for \|r − pos\| ≤ core |
+| `BHMaskTransition` | `BHMaskWidth` | Width of the blend from the core to the background stencil (background only for \|r − pos\| ≥ core + transition) |
+| `BHMaskProfile` | `"tanh"` | Blend shape: `tanh`, `cubic` or `linear` |
 
 ### Filters
 

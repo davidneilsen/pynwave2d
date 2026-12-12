@@ -259,6 +259,44 @@ class ExplicitFirst642_1D(FirstDerivative1D):
         du[-1] = (u[-3] - 4.0 * u[-2] + 3.0 * u[-1]) * idx_by_2
 
 
+_advec_grad_E6 = ExplicitFirst642_1D.advec_grad  # njit dispatcher, callable from njit
+
+
+@njit
+def advec_grad_E8(du, u, beta, dx):
+    """8th-order lopsided advection derivative (one point upwind of centred,
+    points i-3..i+5 for beta >= 0, mirrored for beta < 0).  The first and
+    last five rows use ExplicitFirst642_1D.advec_grad.  Used only in the
+    ME8 core of masked-upwind hybrids."""
+    _advec_grad_E6(du, u, beta, dx)
+    idx = 1.0 / (840.0 * dx)
+    for i in range(5, len(u) - 5):
+        if beta[i] >= 0.0:
+            du[i] = (
+                -5.0 * u[i - 3]
+                + 60.0 * u[i - 2]
+                - 420.0 * u[i - 1]
+                - 378.0 * u[i]
+                + 1050.0 * u[i + 1]
+                - 420.0 * u[i + 2]
+                + 140.0 * u[i + 3]
+                - 30.0 * u[i + 4]
+                + 3.0 * u[i + 5]
+            ) * idx
+        else:
+            du[i] = (
+                5.0 * u[i + 3]
+                - 60.0 * u[i + 2]
+                + 420.0 * u[i + 1]
+                + 378.0 * u[i]
+                - 1050.0 * u[i - 1]
+                + 420.0 * u[i - 2]
+                - 140.0 * u[i - 3]
+                + 30.0 * u[i - 4]
+                - 3.0 * u[i - 5]
+            ) * idx
+
+
 class ExplicitSecond642_1D(SecondDerivative1D):
     def __init__(self, dx):
         self.type = DerivType.D1_E642
