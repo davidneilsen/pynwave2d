@@ -108,12 +108,14 @@ def fig_profiles(times=(0, 5, 10, 20, 50)):
             ax.axvline(sgn * ra, color="0.6", lw=0.8, ls="--")
         ax.grid(True, alpha=0.4)
         ax.set_xlim(-10, 10)
-    axs[0].text(ra + 0.15, 0.05, r"$r_{\rm AH}(50M)$", color="0.4", fontsize=10)
-    axs[0].set_ylabel(r"$\alpha$")
-    axs[1].set_ylabel(r"$\chi$")
-    axs[1].set_xlabel(r"$r/M$")
-    axs[0].legend(ncol=5, frameon=False, fontsize=10, loc="upper center",
-                  bbox_to_anchor=(0.5, 1.22))
+    axs[0].text(ra + 0.15, 0.05, r"$r_{\rm AH}(50M)$", color="0.4", fontsize=13)
+    axs[0].set_ylabel(r"$\alpha$", fontsize=18)
+    axs[1].set_ylabel(r"$\chi$", fontsize=18)
+    axs[1].set_xlabel(r"$r/M$", fontsize=17)
+    for ax in axs:
+        ax.tick_params(labelsize=14)
+    axs[0].legend(ncol=5, frameon=False, fontsize=14, loc="upper center",
+                  bbox_to_anchor=(0.5, 1.28), handlelength=1.5, columnspacing=1.2)
     save(fig, "puncture_profiles")
 
 
@@ -168,13 +170,14 @@ def fig_upwind_ko():
     b = 0.2
     ax.plot(th / np.pi, 0.1 * np.sin(th / 2) ** 8, color=COL["ctl"], lw=2, label=r"KO8, $\sigma=0.1$")
     ax.plot(th / np.pi, -b * S.real, color=COL["E6"], lw=2.5,
-            label=r"lopsided E6 advection, $|\beta|=0.2$")
+            label=r"upwinded E6 advection, $|\beta|=0.2$")
     ax.plot(th / np.pi, (32 / 15) * b * np.sin(th / 2) ** 8, "k:", lw=2,
             label=r"KO8, $\sigma=\frac{32}{15}|\beta|$")
-    ax.set_xlabel(r"$kh/\pi$")
-    ax.set_ylabel(r"damping rate $\times h$")
+    ax.set_xlabel(r"$kh/\pi$", fontsize=16)
+    ax.set_ylabel(r"damping rate $\times h$", fontsize=16)
     ax.set_title("(a) dissipation of the advection term")
-    ax.legend(loc="upper left", fontsize=10)
+    ax.tick_params(labelsize=13)
+    ax.legend(loc="upper left", fontsize=13)
     ax.grid(True, alpha=0.35)
     ax = axs[1]
     d = np.load(RF / "rf11/E6_2/final_state.npz")
@@ -183,15 +186,16 @@ def fig_upwind_ko():
     ax.plot(r[s], np.abs(beta[s]), color="k", lw=2, label=r"$|\beta^r|$ at $t=50M$")
     ax.plot(r[s], 0.1 + (32 / 15) * np.abs(beta[s]), color=COL["E6"], lw=2,
             label=r"effective $\sigma$ of E6: $0.1+\frac{32}{15}|\beta^r|$")
-    ax.axhline(0.1, color=COL["ctl"], lw=2, ls="--", label=r"centred CFD, constant $\sigma=0.1$")
+    ax.axhline(0.1, color=COL["ctl"], lw=2, ls="--", label=r"centered CFD, constant $\sigma=0.1$")
     ax.axvline(1.34, color="0.6", lw=1, ls=":")
-    ax.text(1.42, 0.6, r"$r_{\rm AH}$", color="0.4")
+    ax.text(1.42, 0.6, r"$r_{\rm AH}$", color="0.4", fontsize=14)
     ax.set_xscale("log")
     ax.set_xlim(0.1, 50)
-    ax.set_ylim(0, 0.7)
-    ax.set_xlabel(r"$r/M$")
-    ax.set_title("(b) where the extra dissipation acts")
-    ax.legend(loc="upper right", fontsize=10)
+    ax.set_ylim(0, 1.0)
+    ax.set_xlabel(r"$r/M$", fontsize=16)
+    ax.set_title("(b) effective dissipation including the shift")
+    ax.tick_params(labelsize=13)
+    ax.legend(loc="upper right", fontsize=13)
     ax.grid(True, alpha=0.35)
     save(fig, "puncture_upwind_ko")
 
@@ -221,11 +225,11 @@ def fig_conv():
         ax.set_xticks([0.01, 0.02, 0.03, 0.04])
         ax.set_xticklabels(["0.01", "0.02", "0.03", "0.04"])
         ax.minorticks_off()
-        ax.set_xlabel(r"$h$")
+        ax.set_xlabel(r"$h$", fontsize=17)
         ax.set_title(f"({'a' if order == 4 else 'b'}) {order}th order")
         ax.grid(True, alpha=0.35)
         ax.legend(loc="lower right" if order == 4 else "upper left", fontsize=10)
-    axs[0].set_ylabel(r"$\|\mathcal{H}\|_{\rm AH}$ at $t=50M$")
+    axs[0].set_ylabel(r"$\|\mathcal{H}\|_{\rm AH}$ at $t=50M$", fontsize=17)
     axs[0].set_ylim(1e-13, 3e-6)
     save(fig, "puncture_conv")
 
@@ -248,9 +252,9 @@ def fig_ham_t():
             ax.grid(True, alpha=0.35)
             ax.set_xlim(0, 50)
             if i == 1:
-                ax.set_xlabel(r"$t/M$")
+                ax.set_xlabel(r"$t/M$", fontsize=17)
             if j == 0:
-                ax.set_ylabel(r"$\|\mathcal{H}\|_{\rm AH}$")
+                ax.set_ylabel(r"$\|\mathcal{H}\|_{\rm AH}$", fontsize=17)
                 ax.legend(loc="upper right", fontsize=10)
     save(fig, "puncture_ham_t")
 
@@ -278,15 +282,16 @@ def fig_ham_r(times=(0, 10, 50)):
                for j, t in enumerate(times)]
         h_o = [Line2D([], [], color="k", ls="-" if k == 0 else "--", lw=1.6, label=lab)
                for k, (lab, _, _) in enumerate(pair)]
-        l1 = ax.legend(handles=h_t, loc="upper right", fontsize=10, frameon=False)
+        l1 = ax.legend(handles=h_t, loc="upper right", fontsize=12, frameon=False)
         ax.add_artist(l1)
-        ax.legend(handles=h_o, loc="upper right", bbox_to_anchor=(0.8, 1.0), fontsize=10, frameon=False)
-        ax.set_ylabel(r"$|\mathcal{H}|$")
+        ax.legend(handles=h_o, loc="upper right", bbox_to_anchor=(0.76, 1.0), fontsize=12, frameon=False)
+        ax.set_ylabel(r"$|\mathcal{H}|$", fontsize=17)
+        ax.tick_params(labelsize=14)
         ax.set_title(f"({'a' if order == 4 else 'b'}) {order}th order, $h=0.02$")
         ax.grid(True, alpha=0.35)
         ax.set_xlim(0, 10)
         ax.set_ylim(bottom=1e-13)
-    axs[1].set_xlabel(r"$r/M$")
+    axs[1].set_xlabel(r"$r/M$", fontsize=17)
     save(fig, "puncture_ham_r")
 
 
