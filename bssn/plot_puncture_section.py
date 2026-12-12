@@ -3,10 +3,10 @@
 plot_puncture_section.py
 
 Figures for the CFD paper's puncture section (RFBSSN, shift-weighted KO).
-Writes papers/CFD_operators/figures/puncture_*.pdf:
+Writes papers/overleaf/687f1e176bdb28fa5bf57c40/figures/puncture_*.pdf:
 
   puncture_profiles   alpha, chi on [-10, 10] at several times (C4h-bKO, h = 0.02)
-  puncture_kink       static kink test: plain operators; C4h and C6h core sizes
+  puncture_kink       static kink test: (a) plain operators; (b) C4h core sizes
   puncture_upwind_ko  lopsided E6 = centred + KO8(sigma = 32/15 |beta|); sigma_eff(r)
   puncture_conv       ||H||_AH at t = 50 vs h, 4th and 6th order, with fair controls
   puncture_ham_t      ||H||_AH(t), h = 0.04 and 0.02, 4th and 6th order
@@ -30,14 +30,14 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from window_norms import window_norms, read_curve, curve_files, read_rah  # noqa: E402
 
-OUT = HERE / "papers/CFD_operators/figures"
+OUT = HERE / "papers/overleaf/687f1e176bdb28fa5bf57c40/figures"
 RF = HERE.parent / "RFBSSN/runs"
 LEV = {"1": 0.04, "h0.03": 0.03, "2": 0.02, "3": 0.01}
 plt.rcParams.update({"font.size": 12, "axes.labelsize": 13, "legend.fontsize": 10,
                      "mathtext.fontset": "dejavusans"})
 
-COL = {"E4": "tab:red", "E6": "tab:blue", "ctl": "0.45", "Cold": "#f2c48d",
-       "C": "tab:orange", "A": "tab:green"}
+COL = {"E4": "tab:red", "E6": "tab:blue", "ctl": "0.45", "Cold": "#a6dba0",
+       "C": "#238b45", "A": "tab:green", "C6_kink": "#74c476"}
 
 
 def run_dir(cfg, lev, kind):
@@ -56,12 +56,10 @@ SETS = {
     4: [("E4", "E4", "std", COL["E4"], 2.0),
         ("E4c-βKO (control)", "E4c", "bko", COL["ctl"], 2.0),
         ("C4h", "C4h", "std", COL["Cold"], 1.6),
-        ("A4h-βKO", "A4h", "bko", COL["A"], 2.0),
         ("C4h-βKO", "C4h", "bko", COL["C"], 2.6)],
-    6: [("E6", "E6", "std", COL["E6"], 2.0),
+    6: [("E6", "E6", "std", COL["E4"], 2.0),   # explicit = red in ham_t/conv (blue too close to green)
         ("E6c-βKO (control)", "E6c", "bko", COL["ctl"], 2.0),
         ("C6h", "C6h", "std", COL["Cold"], 1.6),
-        ("A6h-βKO", "A6C6h", "bko", COL["A"], 2.0),
         ("C6h-βKO", "C6h", "bko", COL["C"], 2.6)],
 }
 
@@ -124,20 +122,18 @@ def fig_kink():
     import static_deriv_tests as sdt
     r = sdt.grid(2)
     h = r[1] - r[0]
-    fig, axs = plt.subplots(1, 3, figsize=(15, 4.3), sharey=True)
+    fig, axs = plt.subplots(1, 2, figsize=(11, 4.3), sharey=True)
     ax = axs[0]
-    for name, c in [("E4", COL["E4"]), ("E6", COL["E6"]), ("A4", COL["A"]),
-                    ("C4", COL["C"]), ("C6", "tab:purple")]:
+    for name, c in [("E4", COL["E4"]), ("E6", COL["E6"]),
+                    ("C4", COL["C"]), ("C6", COL["C6_kink"])]:
         D1, D2 = sdt.operators(r, name)
-        rp, c1, c2, t1, t2 = sdt.contamination(r, D1, D2, 1)
+        rp, c1, *_ = sdt.contamination(r, D1, D2, 1)
         n = np.arange(rp.size)
         ax.semilogy(n, np.abs(c1) + 1e-300, color=c, lw=2, label=name)
-        if name == "C4":
-            ax.semilogy(n, np.abs(t1), ":", color=c, lw=1.5, label="C4 truncation")
     ax.set_title("(a) plain operators")
     ax.legend(ncol=2, fontsize=10)
     cmap = plt.get_cmap("viridis")
-    for ax, name, lab in ((axs[1], "C4h", "(b) C4h"), (axs[2], "C6h", "(c) C6h")):
+    for ax, name, lab in ((axs[1], "C4h", "(b) C4h"),):
         D1, D2 = sdt.operators(r, name[:-1])
         rp, c1, *_ = sdt.contamination(r, D1, D2, 1)
         n = np.arange(rp.size)
@@ -146,8 +142,11 @@ def fig_kink():
             core = (npts - 0.5) * h
             D1, D2 = sdt.operators(r, name, (core, core))
             rp, c1, *_ = sdt.contamination(r, D1, D2, 1)
-            ax.semilogy(n, np.abs(c1) + 1e-300, color=cmap(j / 3.6), lw=2,
-                        label=f"core {npts} points")
+            if npts == 6:   # the result: brick red (tab:red, as E4 in panel a), on top
+                kw = dict(color=COL["E4"], lw=3.0, zorder=5)
+            else:
+                kw = dict(color=cmap(j / 3.6), lw=1.8)
+            ax.semilogy(n, np.abs(c1) + 1e-300, label=f"core {npts} points", **kw)
         ax.set_title(f"{lab}, core = transition")
         ax.legend(fontsize=10)
     for ax in axs:
@@ -227,7 +226,7 @@ def fig_conv():
         ax.grid(True, alpha=0.35)
         ax.legend(loc="lower right" if order == 4 else "upper left", fontsize=10)
     axs[0].set_ylabel(r"$\|\mathcal{H}\|_{\rm AH}$ at $t=50M$")
-    axs[0].set_ylim(3e-13, 3e-6)
+    axs[0].set_ylim(1e-13, 3e-6)
     save(fig, "puncture_conv")
 
 
@@ -286,6 +285,7 @@ def fig_ham_r(times=(0, 10, 50)):
         ax.set_title(f"({'a' if order == 4 else 'b'}) {order}th order, $h=0.02$")
         ax.grid(True, alpha=0.35)
         ax.set_xlim(0, 10)
+        ax.set_ylim(bottom=1e-13)
     axs[1].set_xlabel(r"$r/M$")
     save(fig, "puncture_ham_r")
 

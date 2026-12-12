@@ -61,7 +61,7 @@ def table(window):
 
 if __name__ == "__main__":
     import re
-    tex = Path(__file__).resolve().parent / "papers/CFD_operators/experiments.tex"
+    tex = Path(__file__).resolve().parent / "papers/overleaf/687f1e176bdb28fa5bf57c40/experiments.tex"
     s = tex.read_text()
     for w in ("ah", "fix"):
         body = table(w)

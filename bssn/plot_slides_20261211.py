@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Figures for the 2026-12-11 collaborator slides (papers/CFD_operators/slides_2026-12-11)."""
+"""Figures for the 2026-12-11 collaborator slides (papers/puncture_notes/slides_2026-12-11)."""
 import sys
 from pathlib import Path
 
@@ -14,7 +14,7 @@ sys.path.insert(0, str(HERE))
 from window_norms import read_curve, curve_files, read_rah  # noqa: E402
 import static_deriv_tests as sdt  # noqa: E402
 
-OUT = HERE / "papers/CFD_operators/slides_2026-12-11/figs"
+OUT = HERE / "papers/puncture_notes/slides_2026-12-11/figs"
 OUT.mkdir(parents=True, exist_ok=True)
 RF = HERE.parent / "RFBSSN/runs"
 COL = {"E4": "tab:red", "E6": "tab:blue", "A4": "tab:green", "C4": "tab:orange",

@@ -3,7 +3,7 @@
 gen_puncture_runs.py
 
 Run matrix for the CFD-paper puncture section (see
-papers/CFD_operators/bssn_puncture_plan.md).  Each configuration is an
+papers/puncture_notes/bssn_puncture_plan.md).  Each configuration is an
 operator pair (D1, D2), optionally a hybrid (explicit near the puncture via
 BHMask), a KO type and sigma, run over the resolution ladder.
 

@@ -9,7 +9,7 @@ constraint violations from window_norms.py, in either window:
   ah  : r_AH(t) < |r| < 50,   fix : 5 < |r| < 50.
 
 Usage:
-    python plot_puncture_paper.py --out papers/CFD_operators/figures
+    python plot_puncture_paper.py --out papers/puncture_notes/brown_figures
     python plot_puncture_paper.py --out /tmp/x --set pure    # sigma 0.4 pure CFD
 """
 import argparse
@@ -247,7 +247,7 @@ def plot_ham_profiles(pair, out, name, level=2, times=(0, 5, 10, 20, 50), fprefi
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(HERE / "papers/CFD_operators/figures"))
+    ap.add_argument("--out", default=str(HERE / "papers/puncture_notes/brown_figures"))
     ap.add_argument("--set", nargs="+", default=["hybrid"])
     ap.add_argument("--fields", nargs="+", default=["ham", "gam"])
     ap.add_argument("--windows", nargs="+", default=["ah", "fix"])

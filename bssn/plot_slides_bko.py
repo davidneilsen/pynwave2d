@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Figures for the shift-weighted KO results (slides, 2026-12-11 update).
 
-Writes into papers/CFD_operators/slides_2026-12-11/figs:
+Writes into papers/puncture_notes/slides_2026-12-11/figs:
   bko_damping.png   damping of the lopsided E6 stencil vs KO8, and sigma_eff(r)
   bko_conv.png      horizon-window ||H|| at t = 50 vs h, 4th and 6th order
   bko_ham_t_4th.png ||H||(t), horizon window, h = 0.04 and 0.02 (4th order)
@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from window_norms import window_norms  # noqa: E402
 
-OUT = HERE / "papers/CFD_operators/slides_2026-12-11/figs"
+OUT = HERE / "papers/puncture_notes/slides_2026-12-11/figs"
 OUT.mkdir(parents=True, exist_ok=True)
 RF = HERE.parent / "RFBSSN/runs"
 plt.rcParams.update({"font.size": 12, "axes.labelsize": 13, "legend.fontsize": 10})
