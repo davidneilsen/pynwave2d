@@ -166,6 +166,11 @@ def init_derivative_operators(r, params):
     if mask_bh:
         rbh = params.get("BHMaskPos", 0.0)
         rbh_width = params.get("BHMaskWidth", 0.1)
+        # Optional: decouple the explicit core radius and the transition
+        # width (both default to BHMaskWidth, the original mask).
+        rbh_core = params.get("BHMaskCore", None)
+        rbh_trans = params.get("BHMaskTransition", None)
+        rbh_profile = params.get("BHMaskProfile", "tanh")
         d1_0_type = get_d1_type(d1_list[0])
         d1_bh_type = get_d1_type(d1_list[1])
         if derivative_order(d1_0_type) == 1 and derivative_order(d1_bh_type) == 1:
@@ -176,7 +181,8 @@ def init_derivative_operators(r, params):
                 f"init_derivative_operators>> BH Mask. position: {rbh}, width: {rbh_width}"
             )
             D1 = NCompactDerivative.bh_deriv(
-                r, d1_0_type, d1_bh_type, method, rbh, rbh_width
+                r, d1_0_type, d1_bh_type, method, rbh, rbh_width,
+                core=rbh_core, transition=rbh_trans, profile=rbh_profile,
             )
         else:
             raise TypeError(
@@ -190,7 +196,8 @@ def init_derivative_operators(r, params):
                 f"init_derivative_operators>> Setting BH Masked derivative for D2. Background type: {d2_0_type}, BH type: {d2_bh_type}"
             )
             D2 = NCompactDerivative.bh_deriv(
-                r, d2_0_type, d2_bh_type, method, rbh, rbh_width
+                r, d2_0_type, d2_bh_type, method, rbh, rbh_width,
+                core=rbh_core, transition=rbh_trans, profile=rbh_profile,
             )
         else:
             raise TypeError(

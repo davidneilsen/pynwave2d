@@ -84,6 +84,8 @@ class DerivType(Enum):
     D2_JP6_JT4 = 41
     D1_JP6_CS = 42
     D2_JP6_CS = 43
+    D1_ME8642 = 44
+    D2_ME8642 = 45
 
 
 class CFDSolve(Enum):
@@ -135,6 +137,8 @@ d1_type_map = {
     "ME44": DerivType.D1_ME44,
     "ME6": DerivType.D1_ME642,
     "ME642": DerivType.D1_ME642,
+    "ME8": DerivType.D1_ME8642,
+    "ME8642": DerivType.D1_ME8642,
     "BYUC6_Op10": DerivType.D1_BYU_C6_Op10,
     "BYUP4_Op18": DerivType.D1_BYU_P4_Op18,
     "C6_4": DerivType.D1_C6_4,
@@ -161,6 +165,8 @@ d2_type_map = {
     "ME44": DerivType.D2_ME44,
     "ME6": DerivType.D2_ME642,
     "ME642": DerivType.D2_ME642,
+    "ME8": DerivType.D2_ME8642,
+    "ME8642": DerivType.D2_ME8642,
     "2C6_1": DerivType.D2_2C6_1,
     "2C4_1": DerivType.D2_2C4_1,
     "2A_1": DerivType.D2_2A_1

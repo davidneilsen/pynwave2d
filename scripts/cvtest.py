@@ -80,16 +80,20 @@ def parse_curve_file(filename, field_name):
 
 
 def load_all_curve_data(directory, field_name):
-    """Load a field from every .curve file in a directory, sorted by filename.
+    """Load a field from every .curve file in a directory, sorted by time.
+
+    (Sorting by filename is wrong once step numbers gain a digit:
+    bssn_10000 sorts before bssn_1250.)
 
     Returns (times ndarray, list of Nx2 ndarrays)."""
-    files = sorted(f for f in os.listdir(directory) if f.endswith(".curve"))
-    data = []
-    times = []
+    files = [f for f in os.listdir(directory) if f.endswith(".curve")]
+    pairs = []
     for f in files:
         time, field_data = parse_curve_file(os.path.join(directory, f), field_name)
-        times.append(time)
-        data.append(field_data)
+        pairs.append((time, field_data))
+    pairs.sort(key=lambda p: p[0])
+    times = [p[0] for p in pairs]
+    data = [p[1] for p in pairs]
     return np.array(times), data
 
 
