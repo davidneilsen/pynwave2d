@@ -235,27 +235,26 @@ def fig_conv():
 
 
 # ---------------------------------------------------------------- F5
-def fig_ham_t():
-    fig, axs = plt.subplots(2, 2, figsize=(13, 8.0), sharex=True)
+def fig_ham_t(lev="2"):
+    fig, axs = plt.subplots(1, 2, figsize=(13, 4.8))
     for i, order in enumerate((4, 6)):
-        for j, lev in enumerate(("1", "2")):
-            ax = axs[i, j]
-            for lab, cfg, kind, col, lw in SETS[order]:
-                if cfg.startswith("A"):
-                    continue
-                p = run_dir(cfg, lev, kind)
-                if not p.exists():
-                    continue
-                w = window_norms(p)
-                ax.semilogy(w["time"], w["ham_ah"], color=col, lw=lw, label=lab)
-            ax.set_title(f"({'abcd'[2 * i + j]}) {order}th order, $h={LEV[lev]:g}$")
-            ax.grid(True, alpha=0.35)
-            ax.set_xlim(0, 50)
-            if i == 1:
-                ax.set_xlabel(r"$t/M$", fontsize=17)
-            if j == 0:
-                ax.set_ylabel(r"$\|\mathcal{H}\|_{\rm AH}$", fontsize=17)
-                ax.legend(loc="upper right", fontsize=10)
+        ax = axs[i]
+        for lab, cfg, kind, col, lw in SETS[order]:
+            if cfg.startswith("A"):
+                continue
+            p = run_dir(cfg, lev, kind)
+            if not p.exists():
+                continue
+            w = window_norms(p)
+            ax.semilogy(w["time"], w["ham_ah"], color=col, lw=lw, label=lab)
+        ax.set_title(f"({'ab'[i]}) {order}th order, $h={LEV[lev]:g}$")
+        ax.grid(True, alpha=0.35)
+        ax.set_xlim(0, 50)
+        ax.set_xlabel(r"$t/M$", fontsize=17)
+        ax.set_ylabel(r"$\|\mathcal{H}\|_{\rm AH}$", fontsize=17)
+        ax.tick_params(labelsize=13)
+        ax.legend(loc="lower left" if order == 4 else "upper right", fontsize=12)
+    fig.tight_layout()
     save(fig, "puncture_ham_t")
 
 
