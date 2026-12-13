@@ -124,7 +124,7 @@ def fig_kink():
     import static_deriv_tests as sdt
     r = sdt.grid(2)
     h = r[1] - r[0]
-    fig, axs = plt.subplots(1, 2, figsize=(11, 4.3), sharey=True)
+    fig, axs = plt.subplots(2, 1, figsize=(8, 6.6), sharex=True)
     ax = axs[0]
     for name, c in [("E4", COL["E4"]), ("E6", COL["E6"]),
                     ("C4", COL["C"]), ("C6", COL["C6_kink"])]:
@@ -132,8 +132,8 @@ def fig_kink():
         rp, c1, *_ = sdt.contamination(r, D1, D2, 1)
         n = np.arange(rp.size)
         ax.semilogy(n, np.abs(c1) + 1e-300, color=c, lw=2, label=name)
-    ax.set_title("(a) plain operators")
-    ax.legend(ncol=2, fontsize=10)
+    ax.set_title("(a) plain operators", fontsize=15)
+    ax.legend(ncol=2, fontsize=13, loc="upper right")
     cmap = plt.get_cmap("viridis")
     for ax, name, lab in ((axs[1], "C4h", "(b) C4h"),):
         D1, D2 = sdt.operators(r, name[:-1])
@@ -149,14 +149,15 @@ def fig_kink():
             else:
                 kw = dict(color=cmap(j / 3.6), lw=1.8)
             ax.semilogy(n, np.abs(c1) + 1e-300, label=f"core {npts} points", **kw)
-        ax.set_title(f"{lab}, core = transition")
-        ax.legend(fontsize=10)
+        ax.set_title(f"{lab}, core = transition", fontsize=15)
+        ax.legend(ncol=2, fontsize=12, loc="upper right")
     for ax in axs:
         ax.set_xlim(0, 70)
         ax.set_ylim(1e-14, 1)
-        ax.set_xlabel("grid points from the puncture")
         ax.grid(True, alpha=0.35)
-    axs[0].set_ylabel(r"$|D_1 f - D_1 f_{\rm s}|$")
+        ax.tick_params(labelsize=14)
+        ax.set_ylabel(r"$|D_1 f - D_1 f_{\rm s}|$", fontsize=16)
+    axs[1].set_xlabel("grid points from the puncture", fontsize=16)
     save(fig, "puncture_kink")
 
 
