@@ -36,6 +36,22 @@ LEV = {"1": 0.04, "h0.03": 0.03, "2": 0.02, "3": 0.01}
 plt.rcParams.update({"font.size": 12, "axes.labelsize": 13, "legend.fontsize": 10,
                      "mathtext.fontset": "dejavusans"})
 
+# APS lettering: >= 2 mm (~8 pt) at printed size.  Single-column figures are drawn
+# 8 in wide and printed at 3.4 in (x0.425); two-column figures 13 in -> 7.06 in (x0.54).
+# Sizes below are native points: (tick, axis label, legend) ~ (8, 9, 7) pt printed.
+FS1 = dict(tick=19, label=21, legend=17)   # single column
+FS2 = dict(tick=15, label=17, legend=13)   # two column (figure*)
+
+
+def panel_label(ax, s, fs, loc="ul", x=None):
+    """(a), (b) label inside the axes; loc = ul, ur, ll, lr (x overrides the inset)."""
+    x0, ha = (0.015, "left") if loc[1] == "l" else (0.985, "right")
+    x = x0 if x is None else x
+    y, va = (0.97, "top") if loc[0] == "u" else (0.04, "bottom")
+    ax.text(x, y, s, transform=ax.transAxes, fontsize=fs, va=va, ha=ha,
+            bbox=dict(fc="white", ec="none", alpha=0.8, pad=1.5), zorder=10)
+
+
 COL = {"E4": "tab:red", "E6": "tab:blue", "ctl": "0.45", "Cold": "#a6dba0",
        "C": "#238b45", "A": "tab:green", "C6_kink": "#74c476"}
 
@@ -108,12 +124,14 @@ def fig_profiles(times=(0, 5, 10, 20, 50)):
             ax.axvline(sgn * ra, color="0.6", lw=0.8, ls="--")
         ax.grid(True, alpha=0.4)
         ax.set_xlim(-10, 10)
-    axs[0].text(ra + 0.15, 0.05, r"$r_{\rm AH}(50M)$", color="0.4", fontsize=13)
-    axs[0].set_ylabel(r"$\alpha$", fontsize=18)
-    axs[1].set_ylabel(r"$\chi$", fontsize=18)
-    axs[1].set_xlabel(r"$r/M$", fontsize=17)
-    for ax in axs:
-        ax.tick_params(labelsize=14)
+    axs[0].text(ra + 0.15, 0.05, r"$r_{\rm AH}(50M)$", color="0.4", fontsize=FS1["legend"])
+    axs[0].set_ylabel(r"$\alpha$", fontsize=FS1["label"] + 2)
+    axs[1].set_ylabel(r"$\chi$", fontsize=FS1["label"] + 2)
+    axs[1].set_xlabel(r"$r/M$", fontsize=FS1["label"])
+    for ax, s in zip(axs, "ab"):
+        ax.tick_params(labelsize=FS1["tick"])
+        panel_label(ax, f"({s})", FS1["label"], "ll")
+    axs[1].set_xticks([-10, -5, 0, 5, 10])
     axs[0].legend(ncol=5, frameon=False, fontsize=14, loc="upper center",
                   bbox_to_anchor=(0.5, 1.28), handlelength=1.5, columnspacing=1.2)
     save(fig, "puncture_profiles")
@@ -132,7 +150,6 @@ def fig_kink():
         rp, c1, *_ = sdt.contamination(r, D1, D2, 1)
         n = np.arange(rp.size)
         ax.semilogy(n, np.abs(c1) + 1e-300, color=c, lw=2, label=name)
-    ax.set_title("(a) plain operators", fontsize=15)
     ax.legend(ncol=2, fontsize=13, loc="upper right")
     cmap = plt.get_cmap("viridis")
     for ax, name, lab in ((axs[1], "C4h", "(b) C4h"),):
@@ -149,15 +166,17 @@ def fig_kink():
             else:
                 kw = dict(color=cmap(j / 3.6), lw=1.8)
             ax.semilogy(n, np.abs(c1) + 1e-300, label=f"core {npts} points", **kw)
-        ax.set_title(f"{lab}, core = transition", fontsize=15)
         ax.legend(ncol=2, fontsize=12, loc="upper right")
     for ax in axs:
         ax.set_xlim(0, 70)
         ax.set_ylim(1e-14, 1)
         ax.grid(True, alpha=0.35)
-        ax.tick_params(labelsize=14)
-        ax.set_ylabel(r"$|D_1 f - D_1 f_{\rm s}|$", fontsize=16)
-    axs[1].set_xlabel("grid points from the puncture", fontsize=16)
+        ax.tick_params(labelsize=FS1["tick"])
+    axs[0].set_ylabel(r"$|D_1 f - D_1 f_{\rm s}|$", fontsize=FS1["label"])
+    axs[1].set_ylabel(r"Hybrid $|D_1 f - D_1 f_{\rm s}|$", fontsize=FS1["label"])
+    for ax, s in zip(axs, "ab"):
+        panel_label(ax, f"({s})", FS1["label"], "ll", x=0.07)   # clear of the origin spikes
+    axs[1].set_xlabel("grid points from the puncture", fontsize=FS1["label"])
     save(fig, "puncture_kink")
 
 
@@ -174,10 +193,10 @@ def fig_upwind_ko():
             label=r"upwinded E6 advection, $|\beta|=0.2$")
     ax.plot(th / np.pi, (32 / 15) * b * np.sin(th / 2) ** 8, "k:", lw=2,
             label=r"KO8, $\sigma=\frac{32}{15}|\beta|$")
-    ax.set_xlabel(r"$kh/\pi$", fontsize=16)
-    ax.set_ylabel(r"damping rate $\times h$", fontsize=16)
-    ax.set_title("(a) dissipation of the advection term")
-    ax.tick_params(labelsize=13)
+    ax.set_xlabel(r"$kh/\pi$", fontsize=FS1["label"])
+    ax.set_ylabel(r"damping rate $\times h$", fontsize=FS1["label"])
+    ax.tick_params(labelsize=FS1["tick"])
+    panel_label(ax, "(a)", FS1["label"], "lr")
     ax.legend(loc="upper left", fontsize=13)
     ax.grid(True, alpha=0.35)
     ax = axs[1]
@@ -189,13 +208,14 @@ def fig_upwind_ko():
             label=r"effective $\sigma$ of E6: $0.1+\frac{32}{15}|\beta^r|$")
     ax.axhline(0.1, color=COL["ctl"], lw=2, ls="--", label=r"centered CFD, constant $\sigma=0.1$")
     ax.axvline(1.34, color="0.6", lw=1, ls=":")
-    ax.text(1.42, 0.6, r"$r_{\rm AH}$", color="0.4", fontsize=14)
+    ax.text(1.42, 0.31, r"$r_{\rm AH}$", color="0.4", fontsize=14)
     ax.set_xscale("log")
     ax.set_xlim(0.1, 50)
     ax.set_ylim(0, 1.0)
-    ax.set_xlabel(r"$r/M$", fontsize=16)
-    ax.set_title("(b) effective dissipation including the shift")
-    ax.tick_params(labelsize=13)
+    ax.set_xlabel(r"$r/M$", fontsize=FS1["label"])
+    ax.set_ylabel("Effective dissipation", fontsize=FS1["label"])
+    ax.tick_params(labelsize=FS1["tick"])
+    panel_label(ax, "(b)", FS1["label"])
     ax.legend(loc="upper right", fontsize=13)
     ax.grid(True, alpha=0.35)
     save(fig, "puncture_upwind_ko")
@@ -217,20 +237,22 @@ def fig_conv():
         hr = np.array([0.04, 0.01])
         y0 = 2e-7 if order == 4 else 2e-9
         ax.loglog(hr, y0 * (hr / 0.04) ** order, "k--", lw=1)
-        ax.text(0.021, y0 * (0.021 / 0.04) ** order * 2.2, f"$h^{order}$")
+        ax.text(0.021, y0 * (0.021 / 0.04) ** order * 2.2, f"$h^{order}$", fontsize=FS2["legend"])
         if order == 6:
             hf = np.array([0.01, 0.04])
             ax.loglog(hf, 1.1e-11 * (0.01 / hf) ** 2, color="0.6", lw=6, alpha=0.35, zorder=0)
             ax.text(0.0235, 5.5e-13, r"round-off $\approx 1.1\times10^{-11}(0.01/h)^2$",
-                    fontsize=10, color="0.35", ha="center")
+                    fontsize=FS2["legend"] - 1, color="0.35", ha="center")
         ax.set_xticks([0.01, 0.02, 0.03, 0.04])
         ax.set_xticklabels(["0.01", "0.02", "0.03", "0.04"])
         ax.minorticks_off()
-        ax.set_xlabel(r"$h$", fontsize=17)
-        ax.set_title(f"({'a' if order == 4 else 'b'}) {order}th order")
+        ax.set_xlabel(r"$h$", fontsize=FS2["label"])
+        ax.tick_params(labelsize=FS2["tick"])
         ax.grid(True, alpha=0.35)
-        ax.legend(loc="lower right" if order == 4 else "upper left", fontsize=10)
-    axs[0].set_ylabel(r"$\|\mathcal{H}\|_{\rm AH}$ at $t=50M$", fontsize=17)
+        ax.legend(loc="lower right" if order == 4 else "upper left", fontsize=FS2["legend"])
+        panel_label(ax, f"({'a' if order == 4 else 'b'})", FS2["label"],
+                    "ul" if order == 4 else "lr")
+    axs[0].set_ylabel(r"$\|\mathcal{H}\|_{\rm AH}$ at $t=50M$", fontsize=FS2["label"])
     axs[0].set_ylim(1e-13, 3e-6)
     save(fig, "puncture_conv")
 
@@ -248,12 +270,12 @@ def fig_ham_t(lev="2"):
                 continue
             w = window_norms(p)
             ax.semilogy(w["time"], w["ham_ah"], color=col, lw=lw, label=lab)
-        ax.set_title(f"({'ab'[i]}) {order}th order, $h={LEV[lev]:g}$")
         ax.grid(True, alpha=0.35)
         ax.set_xlim(0, 50)
-        ax.set_xlabel(r"$t/M$", fontsize=17)
-        ax.set_ylabel(r"$\|\mathcal{H}\|_{\rm AH}$", fontsize=17)
-        ax.tick_params(labelsize=13)
+        ax.set_xlabel(r"$t/M$", fontsize=FS2["label"])
+        ax.set_ylabel(r"$\|\mathcal{H}\|_{\rm AH}$", fontsize=FS2["label"])
+        ax.tick_params(labelsize=FS2["tick"])
+        panel_label(ax, f"({'ab'[i]})", FS2["label"])
         ax.legend(loc="lower left" if order == 4 else "upper right", fontsize=12)
     fig.tight_layout()
     save(fig, "puncture_ham_t")
@@ -282,16 +304,16 @@ def fig_ham_r(times=(0, 10, 50)):
                for j, t in enumerate(times)]
         h_o = [Line2D([], [], color="k", ls="-" if k == 0 else "--", lw=1.6, label=lab)
                for k, (lab, _, _) in enumerate(pair)]
-        l1 = ax.legend(handles=h_t, loc="upper right", fontsize=12, frameon=False)
+        l1 = ax.legend(handles=h_t, loc="upper right", fontsize=FS1["legend"], frameon=False)
         ax.add_artist(l1)
-        ax.legend(handles=h_o, loc="upper right", bbox_to_anchor=(0.76, 1.0), fontsize=12, frameon=False)
-        ax.set_ylabel(r"$|\mathcal{H}|$", fontsize=17)
-        ax.tick_params(labelsize=14)
-        ax.set_title(f"({'a' if order == 4 else 'b'}) {order}th order, $h=0.02$")
+        ax.legend(handles=h_o, loc="upper right", bbox_to_anchor=(0.70, 1.0), fontsize=FS1["legend"], frameon=False)
+        ax.set_ylabel(r"$|\mathcal{H}|$", fontsize=FS1["label"])
+        ax.tick_params(labelsize=FS1["tick"])
+        panel_label(ax, f"({'a' if order == 4 else 'b'})", FS1["label"])
         ax.grid(True, alpha=0.35)
         ax.set_xlim(0, 10)
-        ax.set_ylim(bottom=1e-13)
-    axs[1].set_xlabel(r"$r/M$", fontsize=17)
+        ax.set_ylim(1e-13, 1e-3)   # headroom for the legends
+    axs[1].set_xlabel(r"$r/M$", fontsize=FS1["label"])
     save(fig, "puncture_ham_r")
 
 
