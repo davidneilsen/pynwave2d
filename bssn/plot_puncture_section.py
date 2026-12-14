@@ -9,6 +9,7 @@ Writes papers/overleaf/687f1e176bdb28fa5bf57c40/figures/puncture_*.pdf:
   puncture_kink       static kink test: (a) plain operators; (b) C4h core sizes
   puncture_upwind_ko  lopsided E6 = centred + KO8(sigma = 32/15 |beta|); sigma_eff(r)
   puncture_conv       ||H||_AH at t = 50 vs h, 4th and 6th order, with fair controls
+  puncture_conv_G     ||G^r||_AH at t = 50 vs h (connection constraint, no 2nd derivatives)
   puncture_ham_t      ||H||_AH(t), h = 0.04 and 0.02, 4th and 6th order
   puncture_ham_r      |H|(r) at t = 0, 10, 50 (h = 0.02)
 
@@ -222,7 +223,8 @@ def fig_upwind_ko():
 
 
 # ---------------------------------------------------------------- F4
-def fig_conv():
+def fig_conv(key="ham"):
+    """||H||_AH (key 'ham') or ||G^r||_AH (key 'gam') at t = 50 against h."""
     fig, axs = plt.subplots(1, 2, figsize=(13, 5.0), sharey=True)
     for ax, order in zip(axs, (4, 6)):
         for lab, cfg, kind, col, lw in SETS[order]:
@@ -231,14 +233,16 @@ def fig_conv():
                 w = norms(run_dir(cfg, lev, kind))
                 if w is not None:
                     hs.append(h)
-                    ys.append(w["ham_ah"][-1])
+                    ys.append(w[f"{key}_ah"][-1])
             if hs:
                 ax.loglog(hs, ys, "o-", color=col, lw=lw, ms=6, label=lab)
         hr = np.array([0.04, 0.01])
-        y0 = 2e-7 if order == 4 else 2e-9
+        y0 = {"ham": {4: 2e-7, 6: 2e-9}, "gam": {4: 1e-7, 6: 2e-10}}[key][order]
         ax.loglog(hr, y0 * (hr / 0.04) ** order, "k--", lw=1)
-        ax.text(0.021, y0 * (0.021 / 0.04) ** order * 2.2, f"$h^{order}$", fontsize=FS2["legend"])
-        if order == 6:
+        below = key == "gam" and order == 6     # above the line it sits on the curves
+        ax.text(0.021, y0 * (0.021 / 0.04) ** order * (0.12 if below else 2.2), f"$h^{order}$",
+                fontsize=FS2["legend"])
+        if order == 6 and key == "ham":
             hf = np.array([0.01, 0.04])
             ax.loglog(hf, 1.1e-11 * (0.01 / hf) ** 2, color="0.6", lw=6, alpha=0.35, zorder=0)
             ax.text(0.0235, 5.5e-13, r"round-off $\approx 1.1\times10^{-11}(0.01/h)^2$",
@@ -252,9 +256,10 @@ def fig_conv():
         ax.legend(loc="lower right" if order == 4 else "upper left", fontsize=FS2["legend"])
         panel_label(ax, f"({'a' if order == 4 else 'b'})", FS2["label"],
                     "ul" if order == 4 else "lr")
-    axs[0].set_ylabel(r"$\|\mathcal{H}\|_{\rm AH}$ at $t=50M$", fontsize=FS2["label"])
-    axs[0].set_ylim(1e-13, 3e-6)
-    save(fig, "puncture_conv")
+    sym = {"ham": r"\mathcal{H}", "gam": r"\mathcal{G}^r"}[key]
+    axs[0].set_ylabel(rf"$\|{sym}\|_{{\rm AH}}$ at $t=50M$", fontsize=FS2["label"])
+    axs[0].set_ylim(*{"ham": (1e-13, 3e-6), "gam": (1e-14, 3e-6)}[key])
+    save(fig, "puncture_conv" if key == "ham" else "puncture_conv_G")
 
 
 # ---------------------------------------------------------------- F5
@@ -318,7 +323,7 @@ def fig_ham_r(times=(0, 10, 50)):
 
 
 FIGS = {"profiles": fig_profiles, "kink": fig_kink, "upwind_ko": fig_upwind_ko,
-        "conv": fig_conv, "ham_t": fig_ham_t, "ham_r": fig_ham_r}
+        "conv": fig_conv, "conv_G": lambda: fig_conv("gam"), "ham_t": fig_ham_t, "ham_r": fig_ham_r}
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
