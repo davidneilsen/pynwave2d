@@ -205,8 +205,8 @@ def fig_upwind_ko():
     s = r > 0
     ax.plot(r[s], np.abs(beta[s]), color="k", lw=2, label=r"$|\beta^r|$ at $t=50M$")
     ax.plot(r[s], 0.1 + (32 / 15) * np.abs(beta[s]), color=COL["E6"], lw=2,
-            label=r"effective $\sigma$ of E6: $0.1+\frac{32}{15}|\beta^r|$")
-    ax.axhline(0.1, color=COL["ctl"], lw=2, ls="--", label=r"centered CFD, constant $\sigma=0.1$")
+            label=r"effective $\sigma$ of E6")
+    ax.axhline(0.1, color=COL["ctl"], lw=2, ls="--", label=r"centered CFD, $\sigma=0.1$")
     ax.axvline(1.34, color="0.6", lw=1, ls=":")
     ax.text(1.42, 0.31, r"$r_{\rm AH}$", color="0.4", fontsize=14)
     ax.set_xscale("log")
@@ -304,16 +304,16 @@ def fig_ham_r(times=(0, 10, 50)):
                for j, t in enumerate(times)]
         h_o = [Line2D([], [], color="k", ls="-" if k == 0 else "--", lw=1.6, label=lab)
                for k, (lab, _, _) in enumerate(pair)]
-        l1 = ax.legend(handles=h_t, loc="upper right", fontsize=FS1["legend"], frameon=False)
+        l1 = ax.legend(handles=h_t, loc="upper right", fontsize=12, frameon=False)
         ax.add_artist(l1)
-        ax.legend(handles=h_o, loc="upper right", bbox_to_anchor=(0.70, 1.0), fontsize=FS1["legend"], frameon=False)
-        ax.set_ylabel(r"$|\mathcal{H}|$", fontsize=FS1["label"])
-        ax.tick_params(labelsize=FS1["tick"])
-        panel_label(ax, f"({'a' if order == 4 else 'b'})", FS1["label"])
+        ax.legend(handles=h_o, loc="upper right", bbox_to_anchor=(0.76, 1.0), fontsize=12, frameon=False)
+        ax.set_ylabel(r"$|\mathcal{H}|$", fontsize=17)
+        ax.tick_params(labelsize=14)
+        ax.set_title(f"({'a' if order == 4 else 'b'}) {order}th order, $h=0.02$")
         ax.grid(True, alpha=0.35)
         ax.set_xlim(0, 10)
-        ax.set_ylim(1e-13, 1e-3)   # headroom for the legends
-    axs[1].set_xlabel(r"$r/M$", fontsize=FS1["label"])
+        ax.set_ylim(bottom=1e-13)
+    axs[1].set_xlabel(r"$r/M$", fontsize=17)
     save(fig, "puncture_ham_r")
 
 
