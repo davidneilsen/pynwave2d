@@ -122,7 +122,7 @@ def fig_profiles(times=(0, 5, 10, 20, 50)):
     for ax in axs:
         ax.axvline(0, color="0.3", lw=0.8, ls=":")
         for sgn in (-1, 1):
-            ax.axvline(sgn * ra, color="0.6", lw=0.8, ls="--")
+            ax.axvline(sgn * ra, color="0.6", lw=2.0, ls="--")
         ax.grid(True, alpha=0.4)
         ax.set_xlim(-10, 10)
     axs[0].text(ra + 0.15, 0.05, r"$r_{\rm AH}(50M)$", color="0.4", fontsize=FS1["legend"])
@@ -208,7 +208,7 @@ def fig_upwind_ko():
     ax.plot(r[s], 0.1 + (32 / 15) * np.abs(beta[s]), color=COL["E6"], lw=2,
             label=r"effective $\sigma$ of E6")
     ax.axhline(0.1, color=COL["ctl"], lw=2, ls="--", label=r"centered CFD, $\sigma=0.1$")
-    ax.axvline(1.34, color="0.6", lw=1, ls=":")
+    ax.axvline(1.34, color="0.6", lw=2.5, ls=":")
     ax.text(1.42, 0.31, r"$r_{\rm AH}$", color="0.4", fontsize=14)
     ax.set_xscale("log")
     ax.set_xlim(0.1, 50)
