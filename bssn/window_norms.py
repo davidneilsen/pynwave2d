@@ -71,11 +71,11 @@ def window_norms(run, r_out=50.0, r_fix=5.0, k=1.0, force=False):
     run = Path(run)
     cache = run / "window_norms.csv"
     files = curve_files(run)
+    if cache.exists() and not force and (
+            not files or cache.stat().st_mtime > max(f.stat().st_mtime for f in files)):
+        return np.genfromtxt(cache, delimiter=",", names=True)   # archives keep only the cache
     if not files:
-        raise FileNotFoundError(f"no .curve files in {run}")
-    if (cache.exists() and not force
-            and cache.stat().st_mtime > max(f.stat().st_mtime for f in files)):
-        return np.genfromtxt(cache, delimiter=",", names=True)
+        raise FileNotFoundError(f"no .curve files or window_norms.csv in {run}")
     tc, rah = read_rah(run)
     rows = []
     for f in files:

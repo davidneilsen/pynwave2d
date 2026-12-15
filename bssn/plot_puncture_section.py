@@ -16,8 +16,10 @@ Writes papers/overleaf/687f1e176bdb28fa5bf57c40/figures/puncture_*.pdf:
 Runs: RFBSSN/runs/{rf1, rf2, rf11, rf13, rf13base}.  "-bKO" = ko_shift = 1
 (sigma = 0.1 + c_p |beta|).
 Usage: python plot_puncture_section.py [--only conv ham_t ...]
+(PUNCTURE_RUNS / PUNCTURE_FIGS override the run and figure directories.)
 """
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -31,8 +33,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from window_norms import window_norms, read_curve, curve_files, read_rah  # noqa: E402
 
-OUT = HERE / "papers/overleaf/687f1e176bdb28fa5bf57c40/figures"
-RF = HERE.parent / "RFBSSN/runs"
+# Environment overrides, e.g. to rebuild from the reproducibility archive:
+#   PUNCTURE_RUNS=<archive>/runs PUNCTURE_FIGS=<dir> python plot_puncture_section.py
+OUT = Path(os.environ.get("PUNCTURE_FIGS", HERE / "papers/overleaf/687f1e176bdb28fa5bf57c40/figures"))
+RF = Path(os.environ.get("PUNCTURE_RUNS", HERE.parent / "RFBSSN/runs"))
 LEV = {"1": 0.04, "h0.03": 0.03, "2": 0.02, "3": 0.01}
 plt.rcParams.update({"font.size": 12, "axes.labelsize": 13, "legend.fontsize": 10,
                      "mathtext.fontset": "dejavusans"})
