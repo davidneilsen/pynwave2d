@@ -8,7 +8,7 @@ without the 29 GB of raw runs.
 
     <name>/
       README.md            how to reproduce, what is (and is not) included
-      code/                git archive of RFBSSN/, nwave/, bssn/*.py at the commit
+      code/                git archive of RFBSSN/, nwave/, bssn/**/*.py at the commit
       runs/<campaign>/     pars/ (generated par files + launch logs) and, per run:
           <run>/           *.par, provenance.txt, timing.dat, bssn_constraints.dat,
                            window_norms.csv, and only the .curve snapshots / final
@@ -141,7 +141,7 @@ def main():
     ap.add_argument("--allow-dirty", action="store_true")
     args = ap.parse_args()
 
-    bssn_py = [p for p in git("ls-files", "bssn/*.py").split() if "/" not in p[5:]]
+    bssn_py = [p for p in git("ls-files", "bssn/*.py").split() if "checkpoint" not in p]
     paths = CODE_PATHS + bssn_py
     dirty = git("status", "--porcelain", "--untracked-files=no", "--", *paths).strip()
     if dirty and not args.allow_dirty:
