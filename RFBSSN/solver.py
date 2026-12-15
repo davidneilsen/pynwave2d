@@ -5,7 +5,7 @@ Solver for the spherically symmetric reference-metric BSSN equations.
 Same parameter-file format and outputs as bssn/solver.py:
     <output_dir>_<level>/bssn_constraints.dat   (CSV)
     <output_dir>_<level>/bssn_NNNN.curve        (fields + ham, mom, gamcom)
-    <output_dir>_<level>/timing.dat, provenance.txt, copy of the par file
+    <output_dir>_<level>/timing.dat, provenance.txt (+ code.diff if dirty), copy of the par file
 
 Extra (optional) parameter keys:
     conformal_var = "chi" | "dchi"            (evolve chi or 1 - chi)
@@ -32,6 +32,58 @@ from nwave import *  # noqa: E402,F403
 import bssnutils as butil  # noqa: E402  (bssn/, reused unchanged)
 import gauges  # noqa: E402
 from rfbssneqs import RFBSSN  # noqa: E402
+
+
+def _git(*args):
+    return subprocess.check_output(["git", *args], cwd=_here,
+                                   stderr=subprocess.DEVNULL).decode()
+
+
+def code_state():
+    """Git state of every source file this run imported from the repository.
+
+    Returns (commit, status, dirty_files, diff).  status is "clean" when every loaded
+    module is tracked and unmodified at HEAD, "dirty" otherwise, "unknown" without git.
+    """
+    try:
+        root = _git("rev-parse", "--show-toplevel").strip()
+        commit = _git("rev-parse", "HEAD").strip()
+    except Exception:
+        return "unknown", "unknown", [], ""
+    files = set()
+    for m in list(sys.modules.values()):
+        f = getattr(m, "__file__", None)
+        if f and f.endswith(".py"):
+            f = os.path.realpath(f)
+            if f.startswith(root + os.sep):
+                files.add(os.path.relpath(f, root))
+    files = sorted(files)
+    status = _git("-C", root, "status", "--porcelain", "--untracked-files=all", "--", *files)
+    dirty = [ln[3:] for ln in status.splitlines() if ln.strip()]
+    diff = _git("-C", root, "diff", "HEAD", "--", *files) if dirty else ""
+    return commit, ("dirty" if dirty else "clean"), dirty, diff
+
+
+def write_provenance(output_dir, parfile, level, refine):
+    import platform
+    commit, state, dirty, diff = code_state()
+    vers = {"python": platform.python_version(), "numpy": np.__version__}
+    for mod in ("scipy", "numba"):
+        if mod in sys.modules:
+            vers[mod] = getattr(sys.modules[mod], "__version__", "?")
+    with open(os.path.join(output_dir, "provenance.txt"), "w") as pf:
+        pf.write(f"code = RFBSSN\ngit_commit = {commit}\ncode_state = {state}\n")
+        for f in dirty:
+            pf.write(f"modified_or_untracked = {f}\n")
+        pf.write(f"parfile = {os.path.basename(parfile)}\nlevel = {level}\nrefine = {refine}\n")
+        pf.write(f"command = {' '.join(sys.argv)}\n")
+        pf.write(f"start_time = {_time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n")
+        pf.write(f"host = {platform.node()}\nplatform = {platform.platform()}\n")
+        for k, v in vers.items():
+            pf.write(f"{k} = {v}\n")
+    if diff:
+        with open(os.path.join(output_dir, "code.diff"), "w") as df:
+            df.write(diff)
 
 
 def require_finite_state(u, step, names):
@@ -143,15 +195,7 @@ def main(parfile):
         shutil.copy(parfile, os.path.join(output_dir, os.path.basename(parfile)))
     except shutil.SameFileError:
         pass
-    try:
-        githash = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=_here,
-                                          stderr=subprocess.DEVNULL).decode().strip()
-    except Exception:
-        githash = "unknown"
-    with open(os.path.join(output_dir, "provenance.txt"), "w") as pf:
-        pf.write(f"code = RFBSSN (uncommitted)\ngit_commit = {githash}\n")
-        pf.write(f"parfile = {os.path.basename(parfile)}\nlevel = {level}\n"
-                 f"refine = {refine_factor(params)}\n")
+    write_provenance(output_dir, parfile, level, refine_factor(params))
 
     Nt = scaled_int(params["Nt"], fac, "Nt")
     time = 0.0
