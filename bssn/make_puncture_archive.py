@@ -148,7 +148,7 @@ def main():
         sys.exit(f"code is dirty; commit first:\n{dirty}")
     commit = git("rev-parse", "--short", "HEAD").strip()
     tag = git("tag", "--points-at", "HEAD").split()
-    name = f"cfd-puncture-{tag[0] if tag else commit}"
+    name = tag[0] if tag else f"cfd-puncture-{commit}"
     dest = Path(args.dest)
     stage = dest / name
     if stage.exists():
