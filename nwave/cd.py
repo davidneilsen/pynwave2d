@@ -16,6 +16,7 @@ CompactFirstDerivatives = [
     DerivType.D1_KP4,
     DerivType.D1_ME44,
     DerivType.D1_ME642,
+    DerivType.D1_ME8642,
     DerivType.D1_JT4,
     DerivType.D1_JT6,
     DerivType.D1_JP6,
@@ -36,6 +37,7 @@ CompactFirstDerivatives = [
 CompactSecondDerivatives = [
     DerivType.D2_ME44,
     DerivType.D2_ME642,
+    DerivType.D2_ME8642,
     DerivType.D2_JT4,
     DerivType.D2_JT6,
     DerivType.D2_JP6,
@@ -53,6 +55,8 @@ CompactExplicitDerivatives = [
     DerivType.D2_ME44,
     DerivType.D1_ME642,
     DerivType.D2_ME642,
+    DerivType.D1_ME8642,
+    DerivType.D2_ME8642,
 ]
 
 
@@ -142,6 +146,14 @@ class NCompactDerivative:
         self.checkf = True
         self.mask = mask
         self.HAVE_ADVECTIVE_DERIV = False
+        # Explicit operators (and blends of them) have P = I: apply Q in
+        # banded storage instead of building the dense N x N D = Q, which
+        # costs O(N^2) per derivative (4.6 GB per operator at N = 24008).
+        self._explicit_banded = dtype in CompactExplicitDerivatives
+        if self._explicit_banded and not (
+            tuple(self.Pbands) == (0, 0) and np.all(np.asarray(self.P) == 1.0)
+        ):
+            raise ValueError(f"{dtype}: explicit operator with P != I")
 
         if self.method == CFDSolve.LUSOLVE:
             # factor the P matrix for LU solve
@@ -153,7 +165,7 @@ class NCompactDerivative:
             )
         elif self.method == CFDSolve.D_INV:
             if dtype in CompactExplicitDerivatives:
-                self.D = self.Q
+                pass  # D = Q, built on demand by get_D
             else:
                 nb = self.Pbands[0]
                 A = banded_to_full(self.P, nb, nb, self.N, self.N)
@@ -161,7 +173,7 @@ class NCompactDerivative:
                 self.D = np.matmul(Ainv, self.Q)
         elif self.method == CFDSolve.D_LU:
             if dtype in CompactExplicitDerivatives:
-                self.D = self.Q
+                pass  # D = Q, built on demand by get_D
             else:
                 self.D = solve_banded(self.Pbands, self.P, self.Q)
         elif self.method == CFDSolve.SCIPY or method == CFDSolve.PENTAPY:
@@ -179,9 +191,18 @@ class NCompactDerivative:
         method: CFDSolve,
         rbh,
         delta_r,
+        core=None,
+        transition=None,
+        profile="tanh",
     ):
         """
-        Factory method to create combined derivative for BH
+        Factory method to create combined derivative for BH.
+
+        The blend mask is 0 (dtypeBH) for |r - rbh| <= core and 1 (dtype0)
+        for |r - rbh| >= core + transition, with a smooth `profile`
+        ("tanh", "cubic" or "linear") in between.  core and transition
+        default to delta_r, which reproduces the original mask (explicit for
+        |r - rbh| < delta_r, blend out to 2 delta_r).
         """
         N = len(r)
         dr = r[1] - r[0]
@@ -192,13 +213,17 @@ class NCompactDerivative:
 
         mask0 = 1.0
         maskBH = 0.0
-        r0 = rbh - 2 * delta_r
-        r1 = rbh - delta_r
-        r2 = rbh + delta_r
-        r3 = rbh + 2 * delta_r
+        core = delta_r if core is None else core
+        transition = delta_r if transition is None else transition
+        if core <= 0.0 or transition <= 0.0:
+            raise ValueError("bh_deriv: core and transition must be positive")
+        r1 = rbh - core
+        r2 = rbh + core
+        r0 = r1 - transition
+        r3 = r2 + transition
 
         bg_mask = generalized_transition_profile(
-            r, mask0, maskBH, r0, r1, r2, r3, method="tanh"
+            r, mask0, maskBH, r0, r1, r2, r3, method=profile
         )
 
         Pmat, Qmat = build_bh_derivative(N, dtype0, dtypeBH, bg_mask)
@@ -274,6 +299,8 @@ class NCompactDerivative:
         """
         Get the D matrix.
         """
+        if self.D is None and self._explicit_banded:
+            self.D = self.Q
         if self.D is None:
             raise ValueError("D matrix is not initialized")
         return self.D
@@ -293,6 +320,10 @@ class NCompactDerivative:
         if len(f) != self.N:
             raise ValueError(f"Input array length {len(f)} does not match N {self.N}")
 
+        if self._explicit_banded:
+            return banded_matvec(
+                self.N, self.Qbands[0], self.Qbands[1], self.Qb, f, self.denom
+            )
         if self.method == CFDSolve.LUSOLVE:
             # DGBMV is about 4 times slower than numpy matmul
             # rhs = dgbmv(self.N, self.N, self.Qbands[0], self.Qbands[1], self.denom, self.Q, f)
@@ -636,8 +667,10 @@ def _coeffs_D1_ME44():
     Rcoeffb1 = np.array([-3.0, -10.0, 18.0, -6.0, 1.0]) / 12.0
     Lbands = (0, 0)
     Rbands = (2, 2)
-    Lmat = [Lcoeff, [Lcoeffb0, Lcoeffb1], Lbands, -1]
-    Rmat = [Rcoeff, [Rcoeffb0, Rcoeffb1], Rbands, 1]
+    # D1 is odd under reflection: the right-boundary rows of Q change sign
+    # (P = I here, so the parity must sit on Q, as in the compact D1s).
+    Lmat = [Lcoeff, [Lcoeffb0, Lcoeffb1], Lbands, 1]
+    Rmat = [Rcoeff, [Rcoeffb0, Rcoeffb1], Rbands, -1]
     return Lmat, Rmat
 
 
@@ -666,8 +699,10 @@ def _coeffs_D1_ME642():
     Rcoeffb2 = np.array([1 / 12, -2.0 / 3, 0.0, 2.0 / 3, -1 / 12])
     Lbands = (0, 0)
     Rbands = (3, 3)
-    Lmat = [Lcoeff, [Lcoeffb0, Lcoeffb1, Lcoeffb2], Lbands, -1]
-    Rmat = [Rcoeff, [Rcoeffb0, Rcoeffb1, Rcoeffb2], Rbands, 1]
+    # D1 is odd under reflection: the right-boundary rows of Q change sign
+    # (P = I here, so the parity must sit on Q, as in the compact D1s).
+    Lmat = [Lcoeff, [Lcoeffb0, Lcoeffb1, Lcoeffb2], Lbands, 1]
+    Rmat = [Rcoeff, [Rcoeffb0, Rcoeffb1, Rcoeffb2], Rbands, -1]
     return Lmat, Rmat
 
 
@@ -684,6 +719,47 @@ def _coeffs_D2_MEQ642():
     Rbands = (3, 3)
     Lmat = [Lcoeff, [Lcoeffb0, Lcoeffb1, Lcoeffb2], Lbands, 1]
     Rmat = [Rcoeff, [Rcoeffb0, Rcoeffb1, Rcoeffb2], Rbands, 1]
+    return Lmat, Rmat
+
+
+def _coeffs_D1_ME8642():
+    """Explicit 8th-order D1 in matrix form (P = I), for the hybrid core.
+    Boundary rows as ME642: 2nd order one-sided, 2nd, 4th, 6th centred."""
+    Lcoeff = np.array([1.0])
+    Rcoeff = np.array([3.0, -32.0, 168.0, -672.0, 0.0, 672.0, -168.0, 32.0, -3.0]) / 840.0
+    Lcoeffb0 = np.array([1.0])
+    Lcoeffb1 = np.array([1.0])
+    Lcoeffb2 = np.array([1.0])
+    Lcoeffb3 = np.array([1.0])
+    Rcoeffb0 = np.array([-1.5, 2.0, -0.5])
+    Rcoeffb1 = np.array([-0.5, 0.0, 0.5])
+    Rcoeffb2 = np.array([1 / 12, -2.0 / 3, 0.0, 2.0 / 3, -1 / 12])
+    Rcoeffb3 = np.array([-1.0, 9.0, -45.0, 0.0, 45.0, -9.0, 1.0]) / 60.0
+    Lbands = (0, 0)
+    Rbands = (4, 4)
+    # D1 is odd under reflection: parity on Q (P = I), as ME44/ME642.
+    Lmat = [Lcoeff, [Lcoeffb0, Lcoeffb1, Lcoeffb2, Lcoeffb3], Lbands, 1]
+    Rmat = [Rcoeff, [Rcoeffb0, Rcoeffb1, Rcoeffb2, Rcoeffb3], Rbands, -1]
+    return Lmat, Rmat
+
+
+def _coeffs_D2_ME8642():
+    """Explicit 8th-order D2 in matrix form (P = I), for the hybrid core.
+    Boundary rows as MEQ642: 2nd order one-sided, 2nd, 4th, 6th centred."""
+    Lcoeff = np.array([1.0])
+    Rcoeff = np.array([-9.0, 128.0, -1008.0, 8064.0, -14350.0, 8064.0, -1008.0, 128.0, -9.0]) / 5040.0
+    Lcoeffb0 = np.array([1.0])
+    Lcoeffb1 = np.array([1.0])
+    Lcoeffb2 = np.array([1.0])
+    Lcoeffb3 = np.array([1.0])
+    Rcoeffb0 = np.array([2.0, -5.0, 4.0, -1.0])
+    Rcoeffb1 = np.array([1.0, -2.0, 1.0])
+    Rcoeffb2 = np.array([-1, 16, -30, 16, -1]) / 12.0
+    Rcoeffb3 = np.array([2.0, -27.0, 270.0, -490.0, 270.0, -27.0, 2.0]) / 180.0
+    Lbands = (0, 0)
+    Rbands = (4, 4)
+    Lmat = [Lcoeff, [Lcoeffb0, Lcoeffb1, Lcoeffb2, Lcoeffb3], Lbands, 1]
+    Rmat = [Rcoeff, [Rcoeffb0, Rcoeffb1, Rcoeffb2, Rcoeffb3], Rbands, 1]
     return Lmat, Rmat
 
 
@@ -1465,6 +1541,10 @@ def build_derivative(N: int, dtype):
         Pmat, Qmat = _coeffs_D1_ME642()
     elif dtype == DerivType.D2_ME642:
         Pmat, Qmat = _coeffs_D2_MEQ642()
+    elif dtype == DerivType.D1_ME8642:
+        Pmat, Qmat = _coeffs_D1_ME8642()
+    elif dtype == DerivType.D2_ME8642:
+        Pmat, Qmat = _coeffs_D2_ME8642()
     elif dtype == DerivType.D1_DSQ6B_LEFT:
         Pmat, Qmat = _coeffs_D1_DSQ6B_LEFT()
     elif dtype == DerivType.D1_DSQ6B_RIGHT:
@@ -1493,6 +1573,8 @@ def build_derivative(N: int, dtype):
         DerivType.D2_ME44,
         DerivType.D1_ME642,
         DerivType.D2_ME642,
+        DerivType.D1_ME8642,
+        DerivType.D2_ME8642,
     ]
     if dtype in explicit_derivs:
         P = np.ones(N)

@@ -76,6 +76,8 @@ class BSSN(Equations):
         log_ko=False,
         ko_gate=(),
         lapse_positivity=False,
+        upwind_advection=None,
+        upwind_region="all",
     ):
         """
         Initialize the BSSN equations.
@@ -121,6 +123,20 @@ class BSSN(Equations):
             gated operator is negative semidefinite and bounded by KO6.  Not
             standard BSSN, so default empty (bitwise unchanged).  Requires
             KO6 RHS filters; not allowed on grr/gtt together with log_ko.
+        upwind_advection : None, "E4" or "E6"
+            Explicit lopsided advection stencil for the beta d_r terms
+            ("E4" = E44, "E6" = E642).  Explicit D1 operators already
+            upwind by default.  A compact D1 advects with the centred
+            compact D1 (default None); with a compact D1 this option is
+            allowed only with upwind_region = "mask", so compact runs use
+            compact derivatives for advection outside the explicit core.
+        upwind_region : "all" or "mask"
+            Where upwind_advection applies.  "all" (default) upwinds
+            everywhere: explicit D1 only.  "mask" needs a BHMask hybrid D1 and blends row-wise
+            with its mask m (1 background, 0 near the puncture):
+            advection = m * (centred D1) + (1 - m) * (upwind), so the hybrid
+            behaves like the explicit run inside the blend and like the
+            compact run outside.  Opt-in.
         lapse_positivity : bool
             Limit the lapse RHS so that no stage step of size positivity_tau
             (the solver sets it to dt) can carry a cell of alpha below zero
@@ -151,6 +167,32 @@ class BSSN(Equations):
         if not isinstance(log_ko, (bool, np.bool_)):
             raise ValueError("log_ko must be a boolean")
         self.log_ko = bool(log_ko)
+        if upwind_advection in (None, "", "none"):
+            self._advec_fn = None
+        elif upwind_advection == "E4":
+            self._advec_fn = ExplicitFirst44_1D.advec_grad
+        elif upwind_advection == "E6":
+            self._advec_fn = ExplicitFirst642_1D.advec_grad
+        else:
+            raise ValueError(f"upwind_advection must be None, 'E4' or 'E6', "
+                             f"not {upwind_advection!r}")
+        if upwind_region not in ("all", "mask"):
+            raise ValueError(f"upwind_region must be 'all' or 'mask', not {upwind_region!r}")
+        if (upwind_region == "all" and self._advec_fn is not None
+                and not getattr(g.D1, "HAVE_ADVECTIVE_DERIV", False)):
+            # Project rule: a compact run uses compact derivatives for the
+            # advection terms too.  Upwinding is allowed only where the
+            # hybrid uses its explicit operator (upwind_region = "mask").
+            raise ValueError("upwind_advection everywhere is not allowed with a "
+                             "compact D1; use upwind_region = 'mask' with a BHMask hybrid")
+        self._upwind_mask = None
+        if upwind_region == "mask":
+            if self._advec_fn is None:
+                raise ValueError("upwind_region = 'mask' requires upwind_advection")
+            m = getattr(g.D1, "mask", None)
+            if m is None:
+                raise ValueError("upwind_region = 'mask' requires a BHMask hybrid D1")
+            self._upwind_mask = np.asarray(m, dtype=float).copy()
         self._r2 = g.xi[0] ** 2
         # det(gtilde) diagnostics: per-stage drift rates, set by rhs() and
         # filter_rhs(), consumed by the next apply_bcs(); accumulated over
@@ -522,7 +564,11 @@ class BSSN(Equations):
         d_Gamma_r = g.D1.grad(f_Gamma_r)
 
         USE_ADVECTION = True
-        if USE_ADVECTION and g.D1.HAVE_ADVECTIVE_DERIV:
+        advec_fn = self._advec_fn
+        if advec_fn is None and g.D1.HAVE_ADVECTIVE_DERIV:
+            advec_fn = g.D1.advec_grad
+        upwinded = USE_ADVECTION and advec_fn is not None
+        if upwinded:
             # Advection terms
             dr = g.dx[0]
             ad_alpha = np.empty_like(alpha)
@@ -535,15 +581,28 @@ class BSSN(Equations):
             ad_A_rr = np.empty_like(A_rr)
             ad_Gamma_r = np.empty_like(Gamma_r)
 
-            g.D1.advec_grad(ad_B_r, B_r, beta_r, dr)
-            g.D1.advec_grad(ad_alpha, alpha, beta_r, dr)
-            g.D1.advec_grad(ad_beta_r, beta_r, beta_r, dr)
-            g.D1.advec_grad(ad_g_rr, g_rr, beta_r, dr)
-            g.D1.advec_grad(ad_g_tt, g_tt, beta_r, dr)
-            g.D1.advec_grad(ad_A_rr, A_rr, beta_r, dr)
-            g.D1.advec_grad(ad_K, K, beta_r, dr)
-            g.D1.advec_grad(ad_Gamma_r, Gamma_r, beta_r, dr)
-            g.D1.advec_grad(ad_chi, chi, beta_r, dr)
+            advec_fn(ad_B_r, B_r, beta_r, dr)
+            advec_fn(ad_alpha, alpha, beta_r, dr)
+            advec_fn(ad_beta_r, beta_r, beta_r, dr)
+            advec_fn(ad_g_rr, g_rr, beta_r, dr)
+            advec_fn(ad_g_tt, g_tt, beta_r, dr)
+            advec_fn(ad_A_rr, A_rr, beta_r, dr)
+            advec_fn(ad_K, K, beta_r, dr)
+            advec_fn(ad_Gamma_r, Gamma_r, beta_r, dr)
+            advec_fn(ad_chi, chi, beta_r, dr)
+            m = self._upwind_mask
+            if m is not None:
+                # upwind only where the hybrid uses the explicit operator
+                w = 1.0 - m
+                ad_B_r[:] = m * g.D1.grad(B_r) + w * ad_B_r
+                ad_alpha[:] = m * d_alpha + w * ad_alpha
+                ad_beta_r[:] = m * d_beta_r + w * ad_beta_r
+                ad_g_rr[:] = m * d_g_rr + w * ad_g_rr
+                ad_g_tt[:] = m * d_g_tt + w * ad_g_tt
+                ad_A_rr[:] = m * g.D1.grad(A_rr) + w * ad_A_rr
+                ad_K[:] = m * d_K + w * ad_K
+                ad_Gamma_r[:] = m * d_Gamma_r + w * ad_Gamma_r
+                ad_chi[:] = m * d_chi + w * ad_chi
         else:
             ad_alpha = d_alpha
             ad_beta_r = d_beta_r
@@ -687,7 +746,7 @@ class BSSN(Equations):
             # choice picks the same one-sided stencil at both ends and breaks
             # the fields' parity.  Without upwinding or derivative filtering,
             # ad_A_rr and ad_B_r already are the centred derivatives.
-            if filderivs is None and not (USE_ADVECTION and g.D1.HAVE_ADVECTIVE_DERIV):
+            if filderivs is None and not upwinded:
                 d_A_rr_bc, d_B_r_bc = ad_A_rr, ad_B_r
             else:
                 f_A_rr_bc = filderivs.filter(A_rr) if filderivs is not None else A_rr
