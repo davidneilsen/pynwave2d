@@ -751,7 +751,8 @@ class BSSN(Equations):
             else:
                 f_A_rr_bc = filderivs.filter(A_rr) if filderivs is not None else A_rr
                 f_B_r_bc = filderivs.filter(B_r) if filderivs is not None else B_r
-                d_A_rr_bc, d_B_r_bc = g.D1.grad(f_A_rr_bc), g.D1.grad(f_B_r_bc)
+                d_A_rr_bc = self._sommerfeld_grad(g, f_A_rr_bc)
+                d_B_r_bc = self._sommerfeld_grad(g, f_B_r_bc)
             dxu = [
                 d_chi,
                 d_g_rr,
@@ -771,7 +772,7 @@ class BSSN(Equations):
                     # constant asymptote. Radiate its dimensionless deviation.
                     q = u[m] / r**2 - 1.0
                     f_q = filderivs.filter(q) if filderivs is not None else q
-                    dq = g.D1.grad(f_q)
+                    dq = self._sommerfeld_grad(g, f_q)
                     if self.sommerfeld_tail:
                         tail_bc.apply(
                             dtu[m], q, dq, r, 1.0, 0.0, self.u_wavespeed[m],
@@ -1366,6 +1367,24 @@ class BSSN(Equations):
             nghost,
         )
 
+    def _sommerfeld_grad(self, g, u):
+        """Centred derivative only where the Sommerfeld boundary reads it.
+
+        Plain Sommerfeld reads the outer nghost cells; the tail also reads
+        its interior anchors. A half domain has only the right outer boundary.
+        Compact and other derivative operators retain the full-grid calculation.
+        """
+        if (type(g.D1) is not ExplicitFirst642_1D or len(u) < 12
+                or u.dtype != np.float64 or "grad" in vars(g.D1)):
+            return g.D1.grad(u)
+        width = int(g.nghost)
+        if self.sommerfeld_tail and self._tail_geometry is not None:
+            anchors = self._tail_geometry[1]
+            # One anchor per side, or a window of anchors (2-D array).
+            width += int(anchors.shape[1]) if anchors.ndim == 2 else 1
+        return _e642_boundary_grad(u, float(g.D1.dx), min(width, len(u)),
+                                   bool(self.extended_domain))
+
     @staticmethod
     def bc_spherical_gtt(dtu, q, dq, r, v, ng, extended_domain):
         """Sommerfeld condition for gtt, applied to its deviation from flat space.
@@ -1773,3 +1792,35 @@ def set_inner_regularity(u, ng, parity=1):
     Apply inner boundary condition at the origin.
     """
     u[:ng] = parity * u[2 * ng - 1 : ng - 1 : -1]
+
+
+@njit(cache=True)
+def _e642_boundary_grad(u, dx, width, extended_domain):
+    du = np.zeros_like(u)
+    idx = 1.0 / dx
+    N = len(u)
+    for k in range(width):
+        for side in range(2):
+            if side == 0 and not extended_domain:
+                continue
+            i = k if side == 0 else N - 1 - k
+            if side == 1 and extended_domain and i < width:
+                continue
+            if i == 0:
+                du[i] = (-3.0 * u[0] + 4.0 * u[1] - u[2]) * (0.5 * idx)
+            elif i == 1:
+                du[i] = (-u[0] + u[2]) * (0.5 * idx)
+            elif i == 2:
+                du[i] = (u[0] - 8.0 * u[1] + 8.0 * u[3] - u[4]) * (idx / 12.0)
+            elif i == N - 3:
+                du[i] = (u[-5] - 8.0 * u[-4] + 8.0 * u[-2] - u[-1]) * (idx / 12.0)
+            elif i == N - 2:
+                du[i] = (-u[-3] + u[-1]) * (0.5 * idx)
+            elif i == N - 1:
+                du[i] = (u[-3] - 4.0 * u[-2] + 3.0 * u[-1]) * (0.5 * idx)
+            else:
+                du[i] = (
+                    -u[i - 3] + 9.0 * u[i - 2] - 45.0 * u[i - 1]
+                    + 45.0 * u[i + 1] - 9.0 * u[i + 2] + u[i + 3]
+                ) * (idx / 60.0)
+    return du
