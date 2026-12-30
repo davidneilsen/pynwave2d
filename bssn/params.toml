@@ -10,6 +10,9 @@ sommerfeld_tail = true
 # Keep det(gtilde) = 1 (initial re-split plus a per-stage rescale; see README).
 enforce_det = true
 
+# Opt-in: record det(gtilde) diagnostics at every RK stage (output only).
+det_diagnostics = false
+
 # Opt-in: KO on ln grr, ln(gtt/r^2) instead of grr, gtt (see README).
 log_ko = false
 

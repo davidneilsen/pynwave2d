@@ -18,7 +18,8 @@ from nwave import Grid1D, BCType, RK4
 KO = [{'type': 'KO6', 'apply': 'Rhs', 'sigma': 0.5, 'filter_boundary': False}]
 
 
-def setup(ext=False, ko=True, log_ko=False, enforce_det=True, nx=161, xmax=8.0):
+def setup(ext=False, ko=True, log_ko=False, enforce_det=True, nx=161, xmax=8.0,
+          det_diagnostics=True):
   p = {'D1': 'E642', 'D2': 'E642', 'BHMask': False, 'Mass': 1.0,
        'collapsed_lapse': True, 'initial_data': 'Puncture',
        'filters': KO if ko else [], 'Nx': nx, 'NGhost': 3,
@@ -31,6 +32,7 @@ def setup(ext=False, ko=True, log_ko=False, enforce_det=True, nx=161, xmax=8.0):
   g.set_filter(butil.init_filter(r, p))
   e = b.BSSN(g, 1.0, 2.0, ext, BCType.FUNCTION,
              enforce_det=enforce_det, log_ko=log_ko)
+  p["det_diagnostics"] = det_diagnostics
   e.initialize(g, p)
   return e, g
 
@@ -61,6 +63,47 @@ class DetDiagnosticsTests(unittest.TestCase):
     evolve(off, g2, 30)
     for a, c in zip(on.u, off.u):
       np.testing.assert_array_equal(a, c)
+
+  def test_disabled_skips_recording_and_keeps_projection(self):
+    for ext in (False, True):
+      for enforce in (False, True):
+        with self.subTest(ext=ext, enforce_det=enforce):
+          on, g1 = setup(ext=ext, enforce_det=enforce)
+          off, g2 = setup(ext=ext, enforce_det=enforce, det_diagnostics=False)
+          perturb_unit_det(on, g1)
+          perturb_unit_det(off, g2)
+          evolve(on, g1, 5)
+          evolve(off, g2, 5)
+          for a, c in zip(on.u, off.u):
+            self.assertEqual(a.tobytes(), c.tobytes())
+          self.assertTrue(np.isfinite(on.pop_det_stats()["det_rate"]))
+          self.assertTrue(all(np.isnan(v) for v in off.pop_det_stats().values()))
+          self.assertFalse(off._det_rate_fresh)
+          np.testing.assert_array_equal(off._det_rate_rhs, 0.0)
+          np.testing.assert_array_equal(off._det_rate_ko, 0.0)
+          default = b.BSSN(g2, 1.0, 2.0, ext, BCType.FUNCTION)
+          self.assertFalse(default.det_diagnostics)
+          self.assertTrue(default.enforce_det)
+
+  def test_solver_columns(self):
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_constraint_diagnostics import CONFIG, RUN
+    import csv, subprocess, tempfile
+    for option in ("", "det_diagnostics=false\n", "det_diagnostics=true\n"):
+      with self.subTest(option=option), tempfile.TemporaryDirectory() as d:
+        par = Path(d) / "params.toml"
+        par.write_text(CONFIG + option + f'output_dir="{d}/out"\n')
+        p = subprocess.run([sys.executable, "-c", RUN, str(ROOT), str(par)],
+                           capture_output=True, text=True, timeout=120)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with (Path(d) / "out_0/bssn_constraints.dat").open() as f:
+          rows = list(csv.DictReader(f))
+        present = [k for k in b.BSSN.DET_STAT_KEYS if k in rows[0]]
+        if option == "det_diagnostics=true\n":
+          self.assertEqual(present, list(b.BSSN.DET_STAT_KEYS))
+          self.assertTrue(np.isfinite(float(rows[-1]["det_rate"])))
+        else:
+          self.assertEqual(present, [])
 
   def test_keys_and_reset(self):
     e, g = setup()

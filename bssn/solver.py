@@ -162,7 +162,7 @@ def main(parfile):
     conname = f"{output_dir}/bssn_constraints.dat"
     confile = open(conname, mode="w", newline="")
     writer = csv.writer(confile)
-    det_keys = list(eqs.DET_STAT_KEYS)
+    det_keys = list(eqs.DET_STAT_KEYS) if eqs.det_diagnostics else []
     writer.writerow(["time", "Ham", "Mom", "radius_bh", "mass_bh", "horizon_found", "mask_inner_radius", "Gamcon"] + det_keys)
     writer.writerow(
         [

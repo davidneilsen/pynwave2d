@@ -258,7 +258,7 @@ parameter-file keys.  A lapse gauge that needs an extra evolved field sets
   `mask_inner_radius` and outside `bhmask_outer_radius`.  When the horizon
   finder fails, `horizon_found` is `False`, `radius_bh` and `mass_bh` are 0,
   and the mask keeps the last valid horizon radius.  `Gamcon` is the norm
-  of the Gamma-tilde definition constraint.  Seven det(gtilde) columns
+  of the Gamma-tilde definition constraint.  With `det_diagnostics = true`, seven det(gtilde) columns
   follow (output only; see "det(gtilde) diagnostics" below):
   `det_rate, det_rate_r, det_rate_ko, det_corr, det_min, det_dev, det_l2`.
 
@@ -360,6 +360,9 @@ bitwise.  Set it explicitly in parameter files whose recorded results you
 need to reproduce.
 
 ### det(gtilde) diagnostics
+
+Set `det_diagnostics = true` to enable these columns (default `false`).
+This does not change the evolution or `enforce_det`.
 
 `bssn_constraints.dat` reports how far each RK stage moves D = det(gtilde) =
 `grr (gtt/r^2)^2` off 1, measured in `apply_bcs` before the rescale (with
