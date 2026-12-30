@@ -332,11 +332,19 @@ class BSSN(Equations):
         self.r_horizon = rbh
         self.M_horizon = mbh
 
+    # Output-only det(gtilde) diagnostics; independent of enforce_det.
+    det_diagnostics = False
+
     def initialize(self, g: Grid, params):
         """
         Initial data for the BSSN equations.  This is a simple
         Schwarzschild solution in isotropic coordinates.
         """
+        if "det_diagnostics" in params:
+            enabled = params["det_diagnostics"]
+            if not isinstance(enabled, (bool, np.bool_)):
+                raise ValueError("det_diagnostics must be a boolean")
+            self.det_diagnostics = bool(enabled)
         if params["initial_data"] == "Puncture":
             self.initial_data_puncture(g, params)
             self.reference_solution = []
@@ -846,9 +854,10 @@ class BSSN(Equations):
         # system (v = 1) it vanishes identically in the continuum; what is
         # left is discretization error (upwind vs centred advection).
         # Filters add their part in filter_rhs().
-        _det_rate_into(self._det_rate_rhs, self._det_rate_ko,
-                       g_rr, g_tt, g_rr_rhs, g_tt_rhs)
-        self._det_rate_fresh = True
+        if self.det_diagnostics:
+            _det_rate_into(self._det_rate_rhs, self._det_rate_ko,
+                           g_rr, g_tt, g_rr_rhs, g_tt_rhs)
+            self._det_rate_fresh = True
 
         DEBUG3 = False
         if DEBUG3:
@@ -1194,7 +1203,7 @@ class BSSN(Equations):
             # is limited separately against the same base.)
             out = _lapse_limit(ui, self._lp_base, self._lp_xadv, out,
                                self.positivity_tau, self._ng)
-        if i == self.U_GRR or i == self.U_GTT:
+        if self.det_diagnostics and (i == self.U_GRR or i == self.U_GTT):
             _det_add_ko(self._det_rate_ko, out, ui,
                         1.0 if i == self.U_GRR else 2.0)
         return out
@@ -1241,7 +1250,8 @@ class BSSN(Equations):
         if self.lapse_gauge.n_aux and not self.extended_domain:
             set_inner_regularity(u[self.U_LAPSE_AUX], ng, 1)  # A is even, like alpha
 
-        self._record_det_stats(u, g)
+        if self.det_diagnostics:
+            self._record_det_stats(u, g)
         if self.enforce_det:
             enforce_unit_det(u[self.U_GRR], u[self.U_GTT], g.xi[0])
             if not self.extended_domain:
