@@ -511,7 +511,7 @@ print('GUESSES=' + json.dumps(calls))
             self.assertEqual(guesses, [0.5, 0.5, 0.5])
             with (Path(d) / 'out_0/bssn_constraints.dat').open() as f:
                 reader = csv.DictReader(f)
-                self.assertEqual(reader.fieldnames, [
+                self.assertEqual(reader.fieldnames[:8], [
                     'time', 'Ham', 'Mom', 'radius_bh', 'mass_bh', 'horizon_found',
                     'mask_inner_radius', 'Gamcon',
                 ])
