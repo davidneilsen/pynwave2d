@@ -1562,8 +1562,10 @@ def _search_horizon(r, theta, radial, angular, chi, rin, rout, first, stop, inte
         else:
             samples = slice(left, left + 2)
             with np.errstate(over="ignore", invalid="ignore"):
-                gtt_h = linear_interpolation(angular, r, rh)
-                chi_h = linear_interpolation(chi, r, rh)
+                # A root can round to the left node. Keep interpolation
+                # inside the selected cell even when a ghost precedes it.
+                gtt_h = linear_interpolation(angular[samples], r[samples], rh)
+                chi_h = linear_interpolation(chi[samples], r[samples], rh)
             candidate_stop = left + 1
 
         linear_in_bounds = rin <= rh <= rout
@@ -1676,7 +1678,13 @@ def _refine_horizon_cubic(r, theta, angular, chi, rin, rout):
                 hi = z
         z = (lo + hi) / 2.0
         root = r[1] + dx * z
-        if not (r[1] <= root <= r[2] and rin <= root <= rout):
+        if not rin <= root <= rout:
+            # Bisection can finish just beyond a zero at a closed bound.
+            root = rin if root < rin else rout
+            z = (root - r[1]) / dx
+            if _evaluate_cubic(coeff, z) != 0.0:
+                return None
+        if not r[1] <= root <= r[2]:
             return None
         return (root, _evaluate_cubic(_cubic_coefficients(nodes, angular), z),
                 _evaluate_cubic(_cubic_coefficients(nodes, chi), z))
@@ -1686,6 +1694,8 @@ def _refine_horizon_cubic(r, theta, angular, chi, rin, rout):
 def _find_ah_bracket(f, x, x1, x2, first, stop, include_clipped=False):
     """Return the outermost eligible linear root and cell index (-1 for a node)."""
     lo, hi = min(x1, x2), max(x1, x2)
+    if len(f) != len(x):
+        return None, -1
     if (len(x) == 0 or not np.isfinite(x1) or not np.isfinite(x2)
             or lo < x[0] or hi > x[-1]):
         print(f"...find_ah_zero: x1={x1} and x2={x2} are out of range.")
@@ -1695,8 +1705,7 @@ def _find_ah_bracket(f, x, x1, x2, first, stop, include_clipped=False):
     # grid. Traversal follows decreasing radius magnitude on a signed search.
     node_lo = max(first, np.searchsorted(x, lo, side="right") - 1)
     node_hi = min(stop - 1, np.searchsorted(x, hi))
-    outer_bound = x1 if abs(x1) > abs(x2) else x2
-    step = 1 if outer_bound == lo else -1
+    step = -1 if abs(hi) >= abs(lo) else 1
     start, end = (node_lo, node_hi) if step == 1 else (node_hi, node_lo)
     for k in range(start, end + step, step):
         fk = f[k]
@@ -1711,7 +1720,8 @@ def _find_ah_bracket(f, x, x1, x2, first, stop, include_clipped=False):
             # Keep legacy arithmetic for ordinary scales.
             numerator = fk * (x[k] - x[j])
             denominator = fk - fj
-            if numerator != 0.0 and np.isfinite(numerator) and np.isfinite(denominator):
+            if (abs(numerator) >= np.finfo(np.float64).tiny
+                    and np.isfinite(numerator) and np.isfinite(denominator)):
                 root = x[k] - numerator / denominator
             else:
                 scale = max(abs(fk), abs(fj))

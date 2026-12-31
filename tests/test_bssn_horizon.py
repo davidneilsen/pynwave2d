@@ -146,6 +146,21 @@ class HorizonTests(unittest.TestCase):
         x = np.array([0.0, 1.0, 2.0, 3.0])
         self.assertEqual(b.find_ah_zero(1e-180 * (x - 1.5), x, 0.0, 3.0), 1.5)
 
+    def test_bracket_support_and_scaling(self):
+        x = np.array([-1., 0., 1.])
+        f = np.array([1., -1., 1.])
+        self.assertEqual(b.find_ah_zero(f, x, 1., -1.), 0.5)
+        self.assertIsNone(b.find_ah_zero(f[:-1], x, -1., 1.))
+        tiny = np.nextafter(0., 1.)
+        self.assertEqual(b.find_ah_zero(np.array([-tiny, tiny]),
+                                        np.array([1., 1.75]), 1., 1.75), 1.375)
+
+    def test_rounded_crossing_does_not_read_ghost_geometry(self):
+        x = np.array([0.5, 1., 1.5, 2.])
+        model, grid = manufactured(x, np.array([-1., -1.e-20, 1., 1.]),
+                                   chi=[np.nan, 1., 1., 1.], nghost=1)
+        self.assertEqual(model.find_horizon(grid, 1.)[:2], (1., 0.5))
+
     def test_cubic_acceptance_and_fallbacks(self):
         x = np.arange(0.0, 5.0, 0.25)
         root = 0.9
@@ -213,6 +228,12 @@ class HorizonTests(unittest.TestCase):
         self.assertIsNone(model.find_horizon(grid, 0.7, "linear")[0])
         self.assertAlmostEqual(model.find_horizon(grid, 0.7)[0], 2.798)
         self.assertEqual(model.horizon_interpolation_used, (3, False))
+
+    def test_cubic_zero_at_closed_upper_bound(self):
+        x = np.array([1., 4., 7., 10.])
+        model, grid = manufactured(x, (x - 5.) * (16. - x))
+        self.assertEqual(model.find_horizon(grid, 1.25)[0], 5.)
+        self.assertIsNone(model.find_horizon(grid, 1.249)[0])
 
     def test_cubic_fallback_keeps_outer_crossing(self):
         x = np.arange(0.0, 5.0, 0.25)
