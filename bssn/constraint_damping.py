@@ -60,14 +60,15 @@ class ConstraintDamping:
         self.c_H, self.c_M = float(c_H), float(c_M)
         self.c_G, self.kappa_C = float(c_G), float(kappa_C)
         self.r_inner = float(r_inner)
-        self._w = None
+        self._r = None
 
     @property
     def active(self):
         return any((self.c_H, self.c_M, self.c_G, self.kappa_C))
 
     def window(self, r):
-        if self._w is None or len(self._w) != len(r):
+        if not np.array_equal(self._r, r) or self._radius != self.r_inner:
+            self._r, self._radius = r.copy(), self.r_inner
             self._w = (np.ones_like(r) if self.r_inner == 0.0
                        else 1.0 - np.exp(-(np.abs(r) / self.r_inner)**8))
         return self._w

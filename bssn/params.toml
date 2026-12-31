@@ -63,3 +63,14 @@ type = "KO6"
 apply = "Rhs"
 sigma = 0.5
 filter_boundary = false
+
+# Optional constraint damping. Uncomment the table and set the desired
+# coefficients. See constraint_damping.py for equations and diagnostic forms.
+# [constraint_damping]
+# c_H = 0.015         # CAHD
+# c_M = 0.0           # CAMD
+# c_G = 0.0           # CCD, can amplify C where the shift converges
+# kappa_C = 0.0       # shift-independent relaxation
+# r_inner = 0.5       # zero disables the puncture window
+# cahd_form = "lambda"
+# camd_form = "d1d1"  # or "d2" for direct principal second derivatives

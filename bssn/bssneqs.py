@@ -722,17 +722,18 @@ class BSSN(Equations):
             # clean; the damping window handles the puncture.  Added before
             # rhs_gauge so CCD feeds the Gamma-driver.
             ham, mom, gamcon = (np.empty_like(chi) for _ in range(3))
+            d_A_rr = g.D1.grad(A_rr) if upwinded else ad_A_rr
             BSSN.get_constraints(
                 ham, mom, gamcon, chi, g_rr, g_tt, A_rr, K, Gamma_r,
-                d_chi, d_g_rr, d_g_tt, g.D1.grad(A_rr), d_K, d2_chi,
+                d_chi, d_g_rr, d_g_tt, d_A_rr, d_K, d2_chi,
                 d2_g_tt, r, g.nghost, 0.0, False,
             )
             cd.apply(
                 chi_rhs, A_rr_rhs, Gamma_r_rhs, ham, mom, gamcon,
-                self._camd_d_mom(cd, g, mom, A_rr, K, g_rr, d_K) if cd.c_M else None,
+                self._camd_d_mom(cd, g, mom, A_rr, K, g_rr, d_A_rr, d_K) if cd.c_M else None,
                 chi, g_rr, g_tt, beta_r, d_beta_r, d_chi, d_g_rr, d_g_tt,
                 r, g.dx[0],
-                d_gamcon=g.D1.grad(gamcon) if cd.cahd_form.startswith("lambda") else None,
+                d_gamcon=g.D1.grad(gamcon) if cd.c_H and cd.cahd_form.startswith("lambda") else None,
                 d2_chi=d2_chi,
             )
         BSSN.rhs_gauge(
@@ -1459,12 +1460,12 @@ class BSSN(Equations):
         
         
     @staticmethod
-    def _camd_d_mom(cd, g, mom, A_rr, K, g_rr, d_K):
+    def _camd_d_mom(cd, g, mom, A_rr, K, g_rr, d_A_rr, d_K):
         """M_r' for CAMD.  "d2" swaps D1(D1 u) for D2(u) in the principal
         parts A_rr'/g_rr - (2/3) K' of M_r (NRPy's stencil choice)."""
         d_mom = g.D1.grad(mom)
         if cd.camd_form == "d2":
-            d_mom += ((g.D2.grad(A_rr) - g.D1.grad(g.D1.grad(A_rr))) / g_rr
+            d_mom += ((g.D2.grad(A_rr) - g.D1.grad(d_A_rr)) / g_rr
                       - (2.0 / 3.0) * (g.D2.grad(K) - g.D1.grad(d_K)))
         return d_mom
 

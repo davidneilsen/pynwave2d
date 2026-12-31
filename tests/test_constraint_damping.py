@@ -42,11 +42,11 @@ def flat(g):
     return u
 
 
-def rhs_diff(g, u, **coeffs):
+def rhs_diff(g, u, cfl=CFL, **coeffs):
     """RHS with the damping on minus RHS with it off."""
     base = BSSN(g, 1.0, 2.0, True, sommerfeld_tail=False)
     damped = BSSN(g, 1.0, 2.0, True, sommerfeld_tail=False,
-                  constraint_damping=ConstraintDamping(CFL, r_inner=0.0,
+                  constraint_damping=ConstraintDamping(cfl, r_inner=0.0,
                                                        **coeffs))
     a = [np.zeros_like(x) for x in u]
     b = [np.zeros_like(x) for x in u]
@@ -182,6 +182,8 @@ class ConstraintDampingTests(unittest.TestCase):
         d = rhs_diff(g, u, c_H=0.016, cahd_form="lambda")
         d_default = rhs_diff(g, u, c_H=0.016)
         np.testing.assert_array_equal(d_default[0], d[0])
+        doubled = rhs_diff(g, u, c_H=0.016, cahd_form="lambda2")[0]
+        np.testing.assert_allclose(doubled, 2 * d[0] - metric, atol=1e-18)
         expected = metric + 4 * 0.016 * self.ell * EPS * (cp + 2 * c / r)
         np.testing.assert_allclose(d[0][self.ok], expected[self.ok],
                                    atol=2e-3 * np.abs(expected).max())
@@ -223,6 +225,7 @@ class ConstraintDampingTests(unittest.TestCase):
         u[4][:] = EPS * bump(r, 9.0, 1.5)
         a = rhs_diff(g, u, c_M=0.0625)[3]
         b = rhs_diff(g, u, c_M=0.0625, camd_form="d2")[3]
+        self.assertGreater(np.max(np.abs(a[self.ok])), 0.0)
         np.testing.assert_allclose(b[self.ok], a[self.ok],
                                    atol=1e-4 * np.abs(a).max())
         with self.assertRaises(ValueError):
@@ -234,24 +237,20 @@ class ConstraintDampingTests(unittest.TestCase):
         self.assertLess(w[0], 1e-9)
         self.assertLess(w[1], 4e-3)
         self.assertGreater(w[3], 0.999)
+        r = np.full(5, 0.5)
+        np.testing.assert_allclose(cd.window(r), 1 - np.exp(-1.0))
         np.testing.assert_array_equal(
             ConstraintDamping(CFL, c_H=1.0, r_inner=0.0).window(np.ones(3)),
             np.ones(3))
 
     def test_ell_is_h_over_cfl(self):
-        """Halving the CFL doubles every term (ell = h / CFL)."""
+        """Halving the CFL doubles the CAHD term (ell = h / CFL)."""
         g, u = self.g, flat(self.g)
         u[0][:] += EPS * bump(self.r)
         a = rhs_diff(g, u, c_H=0.016)[0]
-        base = BSSN(g, 1.0, 2.0, True, sommerfeld_tail=False)
-        damped = BSSN(g, 1.0, 2.0, True, sommerfeld_tail=False,
-                      constraint_damping=ConstraintDamping(
-                          CFL / 2, c_H=0.016, r_inner=0.0))
-        x = [np.zeros_like(v) for v in u]
-        y = [np.zeros_like(v) for v in u]
-        base.rhs(x, u, g)
-        damped.rhs(y, u, g)
-        np.testing.assert_allclose(y[0] - x[0], 2 * a, rtol=1e-9, atol=1e-20)
+        self.assertGreater(np.max(np.abs(a)), 0.0)
+        b = rhs_diff(g, u, cfl=CFL / 2, c_H=0.016)[0]
+        np.testing.assert_allclose(b, 2 * a, rtol=1e-9, atol=1e-20)
 
     def test_parameter_table(self):
         self.assertIsNone(build_constraint_damping({'cfl': 0.25}))
