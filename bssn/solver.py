@@ -97,13 +97,13 @@ def main(parfile):
         have_d2=True,
         lapse_gauge=lapse_gauge,
         sommerfeld_tail=params.get("sommerfeld_tail", True),
+        constraint_damping=build_constraint_damping(params),
         enforce_det=params.get("enforce_det", True),
         log_ko=params.get("log_ko", False),
         ko_gate=params.get("ko_gate", []),
         lapse_positivity=params.get("lapse_positivity", False),
         upwind_advection=params.get("upwind_advection", None),
         upwind_region=params.get("upwind_region", "all"),
-        constraint_damping=build_constraint_damping(params),
     )
     eqs.initialize(g, params)
     require_finite_state(eqs.u, 0, eqs.u_names)

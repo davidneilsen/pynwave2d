@@ -73,13 +73,13 @@ class BSSN(Equations):
         have_d2=True,
         lapse_gauge=None,
         sommerfeld_tail=True,
+        constraint_damping=None,
         enforce_det=True,
         log_ko=False,
         ko_gate=(),
         lapse_positivity=False,
         upwind_advection=None,
         upwind_region="all",
-        constraint_damping=None,
     ):
         """
         Initialize the BSSN equations.
