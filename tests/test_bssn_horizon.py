@@ -78,6 +78,10 @@ class HorizonTests(unittest.TestCase):
                 self.assertAlmostEqual(b.find_ah_zero(f, x, sign * lo, sign * hi),
                                        sign * (3. + 0.5 * h))
 
+    def test_non_dyadic_lower_bound(self):
+        x = np.arange(4.)
+        self.assertEqual(b.find_ah_zero(x - 1.16, x, 1.16, 2.), 1.16)
+
     def test_partial_bracket_without_an_interior_node(self):
         x = np.array([0., 0.2, 0.5, 1.1, 1.6, 2.])
         got = b.find_ah_zero(x - 1.25, x, 1.2, 1.4)

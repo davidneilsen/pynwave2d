@@ -1575,11 +1575,15 @@ def find_ah_zero(f: np.ndarray, x: np.ndarray, x1: float, x2: float):
         if np.isfinite(f0) and np.isfinite(f1) and (
             (f0 < 0.0 < f1) or (f1 < 0.0 < f0)
         ):
-            # Do not multiply signs or subtract unscaled extreme samples.
-            scale = max(abs(f0), abs(f1))
-            a, b = abs(f0) / scale, abs(f1) / scale
-            fraction = a / (a + b)
-            xzero = (1.0 - fraction) * x[k] + fraction * x[j]
+            # Preserve the sample ratio for ordinary linear data. Halve
+            # both magnitudes only when their sum overflows.
+            a, b = abs(f0), abs(f1)
+            if not np.isfinite(a + b):
+                a, b = 0.5 * a, 0.5 * b
+            if a <= b:
+                xzero = x[k] + (a / (a + b)) * (x[j] - x[k])
+            else:
+                xzero = x[j] + (b / (a + b)) * (x[k] - x[j])
             if lo <= xzero <= hi:
                 return xzero
         k = j
