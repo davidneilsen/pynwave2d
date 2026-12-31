@@ -78,6 +78,9 @@ class BSSN(Equations):
         lapse_positivity=False,
         upwind_advection=None,
         upwind_region="all",
+        sommerfeld_tail_model="single",
+        sommerfeld_tail_width=1.1,
+        sponge_width=20.0,
     ):
         """
         Initialize the BSSN equations.
@@ -153,6 +156,16 @@ class BSSN(Equations):
             slicing); there it only drops X in the cells that are already
             crossing.  Not standard BSSN, so default off.  Not available
             with second-order (n_aux) lapse gauges.
+        sommerfeld_tail_model : {"single", "ls2"}
+            Residual-tail model used when sommerfeld_tail is True.  "single"
+            is the default one-anchor R^-3 correction.  "ls2" fits R^-3 and
+            R^-4 over a contiguous physical-width window of interior anchors.
+        sommerfeld_tail_width : float
+            Physical coordinate width of the LS2 anchor window; ignored by
+            the single-anchor model.
+        sponge_width : float
+            Gaussian sponge scale when outer_bc is Sponge.  Default 20.0,
+            unchanged from the previous hard-coded value.
         lapse_gauge : gauges.LapseGauge
             Lapse gauge from gauges.LAPSE_GAUGES; default 1+log with k = 2.
             A gauge with n_aux = 1 (the telegrapher) adds a 10th evolved field.
@@ -160,6 +173,12 @@ class BSSN(Equations):
 
         if not isinstance(sommerfeld_tail, (bool, np.bool_)):
             raise ValueError("sommerfeld_tail must be a boolean")
+        if sommerfeld_tail_model not in ("single", "ls2"):
+            raise ValueError("sommerfeld_tail_model must be 'single' or 'ls2'")
+        if not np.isfinite(sommerfeld_tail_width) or sommerfeld_tail_width <= 0.0:
+            raise ValueError("sommerfeld_tail_width must be a positive finite number")
+        if not np.isfinite(sponge_width) or sponge_width <= 0.0:
+            raise ValueError("sponge_width must be a positive finite number")
         self.sommerfeld_tail = sommerfeld_tail
         if not isinstance(enforce_det, (bool, np.bool_)):
             raise ValueError("enforce_det must be a boolean")
@@ -202,9 +221,22 @@ class BSSN(Equations):
         self._det_rate_ko = np.zeros(nx)
         self._det_rate_fresh = False
         self._det_stats = {}
-        self._tail_geometry = (
-            tail_bc.geometry(g.xi[0], g.nghost, extended_domain)
-            if sommerfeld_tail and outer_bc == BSSNOuterBCType.SOMMERFELD else None
+        self.sommerfeld_tail_model = sommerfeld_tail_model
+        self.sommerfeld_tail_width = float(sommerfeld_tail_width)
+        self.sponge_width = float(sponge_width)
+        if sommerfeld_tail and outer_bc == BSSNOuterBCType.SOMMERFELD:
+            if sommerfeld_tail_model == "ls2":
+                self._tail_geometry = tail_bc.ls2_geometry(
+                    g.xi[0], g.nghost, extended_domain, self.sommerfeld_tail_width
+                )
+            else:
+                self._tail_geometry = tail_bc.geometry(
+                    g.xi[0], g.nghost, extended_domain
+                )
+        else:
+            self._tail_geometry = None
+        self._tail_apply = (
+            tail_bc.apply_ls2 if sommerfeld_tail_model == "ls2" else tail_bc.apply
         )
 
         lapse_gauge = gauges.OnePlusLog() if lapse_gauge is None else lapse_gauge
@@ -773,7 +805,7 @@ class BSSN(Equations):
                     f_q = filderivs.filter(q) if filderivs is not None else q
                     dq = g.D1.grad(f_q)
                     if self.sommerfeld_tail:
-                        tail_bc.apply(
+                        self._tail_apply(
                             dtu[m], q, dq, r, 1.0, 0.0, self.u_wavespeed[m],
                             *self._tail_geometry, spherical_gtt=True,
                         )
@@ -784,7 +816,7 @@ class BSSN(Equations):
                     )
                     continue
                 if self.sommerfeld_tail:
-                    tail_bc.apply(
+                    self._tail_apply(
                         dtu[m], u[m], dxu[m], r, self.u_falloff[m],
                         self.u_inf[m], self.u_wavespeed[m], *self._tail_geometry,
                     )
@@ -801,7 +833,7 @@ class BSSN(Equations):
                     self.extended_domain,
                 )
         elif (self.outer_bc  == BSSNOuterBCType.SPONGE):
-            width = 20.0
+            width = self.sponge_width
             rmax = r[-1]
             gamma_0 = 1.0
             sigma = width / 3.0
