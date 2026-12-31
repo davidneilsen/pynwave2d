@@ -49,13 +49,15 @@ def ls2_geometry(r, ng, extended_domain, width):
         R_end = abs(r[first_physical])
         if R_end == 0:
             raise ValueError("Tail boundary and anchors must have nonzero radius")
+        # Subtracting grid coordinates loses precision on the scale of R_end.
+        tol = 4 * np.spacing(float(R_end))
         idxs = []
         i = first_physical
         n = len(r)
         phys_lo, phys_hi = ng, n - ng - 1
         while phys_lo <= i <= phys_hi:
             Ri = abs(r[i])
-            if Ri == 0 or abs(Ri - R_end) > width + 1e-14:
+            if Ri == 0 or abs(Ri - R_end) > width + tol:
                 break
             if r[first_physical] * r[i] < 0:
                 break

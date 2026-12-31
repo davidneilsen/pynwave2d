@@ -65,6 +65,8 @@ class TailTests(unittest.TestCase):
         default = BSSN(g, 1., 2., True)
         enabled = self.initialized(g, True)
         self.assertTrue(default.sommerfeld_tail)
+        self.assertEqual(default.sommerfeld_tail_model, "single")
+        self.assertEqual(default.sponge_width, 20.)
         actual = [np.zeros_like(x) for x in enabled.u]
         expected = [np.zeros_like(x) for x in enabled.u]
         default.rhs(actual, enabled.u, g)
@@ -174,22 +176,28 @@ class TailTests(unittest.TestCase):
                     np.testing.assert_array_equal(a, b)
 
 
-    def test_default_model_is_single_and_matches_legacy_apply(self):
-        """Unspecified model is 'single' and agrees with the one-anchor apply."""
+    def test_ls2_includes_window_endpoint_on_both_sides(self):
+        g = Grid1D({'Nx': 4001, 'Xmin': -200., 'Xmax': 200., 'NGhost': 3},
+                   cell_centered=True)
+        _, anchors, _ = tail.ls2_geometry(g.xi[0], g.nghost, True, 1.1)
+        # h=0.1 gives 11 intervals, including both endpoints.
+        np.testing.assert_array_equal((anchors >= 0).sum(axis=1), [12, 12])
+
+    def test_sponge_width_changes_damping(self):
         g = self.grid()
-        e = self.initialized(g, True)
-        self.assertEqual(e.sommerfeld_tail_model, "single")
-        self.assertEqual(e.sponge_width, 20.0)
-        actual = [np.zeros_like(x) for x in e.u]
-        expected = [np.zeros_like(x) for x in e.u]
-        e.rhs(actual, e.u, g)
-        # Rebuild with an explicit model kwarg; RHS must match the default.
-        explicit = BSSN(g, 1., 2., True, sommerfeld_tail=True,
-                        sommerfeld_tail_model="single")
-        explicit.initialize(g, {'initial_data': 'Puncture', 'collapsed_lapse': True})
-        explicit.rhs(expected, e.u, g)
-        for a, b in zip(actual, expected):
-            np.testing.assert_array_equal(a, b)
+        rhs = []
+        for width in (10., 20.):
+            eq = BSSN(g, 1., 2., True, outer_bc=BSSNOuterBCType.SPONGE,
+                      sponge_width=width)
+            eq.initialize(g, {'initial_data': 'Puncture', 'collapsed_lapse': True})
+            out = np.zeros_like(eq.u)
+            eq.rhs(out, eq.u, g)
+            rhs.append(out[eq.U_ALPHA])
+        r = g.xi[0]
+        i = -10
+        gamma = np.exp(-((r[i] - r[-1]) * 3 / np.array([10., 20.]))**2)
+        delta = eq.u[eq.U_ALPHA][i] - eq.u_reference[eq.U_ALPHA]
+        self.assertAlmostEqual(rhs[0][i] - rhs[1][i], (gamma[1] - gamma[0]) * delta)
 
     def test_invalid_tail_model(self):
         with self.assertRaises(ValueError):
@@ -215,6 +223,9 @@ class TailTests(unittest.TestCase):
             np.testing.assert_array_equal(a[ng:-ng], b[ng:-ng])
 
         geometry = tail.ls2_geometry(r, ng, True, width)
+        ix = geometry[0].ravel()
+        self.assertFalse(np.array_equal(np.asarray(actual)[:, ix],
+                                        np.asarray(reference)[:, ix]))
         # Synthetic exact two-power residual on a scalar, both sides and gtt.
         for parity in (1, -1):
             sign = np.ones_like(r) if parity == 1 else np.sign(r)
@@ -228,21 +239,11 @@ class TailTests(unittest.TestCase):
                 S = -(np.sign(r) * dx + (x - 0.0) / R)  # power=1, speed=1, asymptote=0
                 raw = (S + E) * (R**2 if gtt else 1.)
                 out = raw.copy()
+                out[ix] = np.nan
                 tail.apply_ls2(out, x, dx, r, 1.0, 0.0, 1.0, *geometry,
                                spherical_gtt=gtt)
-                # Anchors and interior must be unchanged.
-                for anchors in geometry[1]:
-                    anchors = anchors[anchors >= 0]
-                    np.testing.assert_array_equal(out[anchors], raw[anchors])
                 np.testing.assert_array_equal(out[ng:-ng], raw[ng:-ng])
-                for boundary in geometry[0]:
-                    expected = S[boundary] + sign[boundary] * (
-                        A / np.abs(r[boundary])**3 + B / np.abs(r[boundary])**4
-                    )
-                    if gtt:
-                        expected = expected * r[boundary]**2
-                    np.testing.assert_allclose(out[boundary], expected,
-                                               rtol=2e-12, atol=1e-14)
+                np.testing.assert_allclose(out[ix], raw[ix], rtol=2e-12, atol=1e-14)
 
 
 if __name__ == '__main__':
